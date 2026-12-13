@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="fr-CH">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>ScanTax</title>
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="ScanTax">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <link rel="icon" type="image/png" href="icons/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- ===== Accueil ===== -->
+  <section id="view-home" class="view active">
+    <header class="topbar">
+      <h1>ScanTax</h1>
+      <div class="topbar-right">
+        <select id="year-select" aria-label="Année fiscale"></select>
+        <button class="icon-btn" id="btn-settings" aria-label="Exporter et réglages">⋯</button>
+      </div>
+    </header>
+
+    <div class="total-card">
+      <div class="total-label">Total déductible <span id="total-year"></span></div>
+      <div class="total-amount" id="total-amount">CHF 0.00</div>
+      <div class="total-sub" id="total-count">0 justificatif</div>
+    </div>
+
+    <div class="cat-grid" id="cat-grid"></div>
+
+    <h2 class="section-title">Derniers ajouts</h2>
+    <ul class="receipt-list" id="recent-list"></ul>
+    <div class="bottom-spacer"></div>
+  </section>
+
+  <!-- ===== Liste d'une catégorie ===== -->
+  <section id="view-category" class="view">
+    <header class="topbar">
+      <button class="back-btn" data-back>‹ Retour</button>
+      <h1 id="cat-title"></h1>
+      <span></span>
+    </header>
+    <div class="total-card small" id="cat-total-card">
+      <div class="total-label">Sous-total</div>
+      <div class="total-amount" id="cat-total"></div>
+      <div class="total-sub" id="cat-count"></div>
+    </div>
+    <ul class="receipt-list" id="cat-list"></ul>
+    <div class="bottom-spacer"></div>
+  </section>
+
+  <!-- ===== Formulaire (nouveau / modification) ===== -->
+  <section id="view-edit" class="view">
+    <header class="topbar">
+      <button class="back-btn" id="edit-cancel">‹ Annuler</button>
+      <h1 id="edit-title">Nouveau ticket</h1>
+      <span></span>
+    </header>
+
+    <div class="photo-wrap" id="photo-wrap">
+      <img id="edit-photo" alt="Photo du justificatif">
+      <div class="ocr-status" id="ocr-status" hidden>
+        <div class="spinner"></div>
+        <span id="ocr-text">Lecture du ticket…</span>
+      </div>
+    </div>
+    <button class="link-btn" id="btn-retake">Reprendre la photo</button>
+
+    <form id="edit-form" autocomplete="off">
+      <label class="field">
+        <span>Montant (CHF)</span>
+        <input id="f-amount" type="text" inputmode="decimal" placeholder="0.00" required>
+      </label>
+      <label class="field">
+        <span>Date</span>
+        <input id="f-date" type="date" required>
+      </label>
+      <p class="warn" id="date-warn" hidden></p>
+
+      <div class="field">
+        <span>Catégorie</span>
+        <div class="chip-row" id="f-cat"></div>
+      </div>
+
+      <label class="field">
+        <span>Commerçant</span>
+        <input id="f-merchant" type="text" placeholder="ex. Migrolino, Coop Pronto…">
+      </label>
+      <label class="field">
+        <span>Note</span>
+        <input id="f-note" type="text" placeholder="ex. trajet Genève–Lausanne, client X">
+      </label>
+
+      <button type="submit" class="primary-btn">Enregistrer</button>
+      <button type="button" class="danger-btn" id="btn-delete" hidden>Supprimer ce justificatif</button>
+    </form>
+    <div class="bottom-spacer"></div>
+  </section>
+
+  <!-- ===== Export / réglages ===== -->
+  <section id="view-settings" class="view">
+    <header class="topbar">
+      <button class="back-btn" data-back>‹ Retour</button>
+      <h1>Export</h1>
+      <span></span>
+    </header>
+    <div class="settings">
+      <div class="card">
+        <h3>Pour la déclaration</h3>
+        <p>Récapitulatif de l'année sélectionnée avec les sous-totaux par catégorie.</p>
+        <button class="secondary-btn" id="btn-export-csv">Tableau Excel (CSV)</button>
+        <button class="secondary-btn" id="btn-export-zip">Tableau + toutes les photos (ZIP)</button>
+      </div>
+      <div class="card">
+        <h3>Sauvegarde</h3>
+        <p>Tout est stocké uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (dans Fichiers / iCloud Drive).</p>
+        <button class="secondary-btn" id="btn-backup">Créer une sauvegarde complète</button>
+        <label class="secondary-btn file-label">
+          Restaurer une sauvegarde
+          <input type="file" id="restore-input" accept=".zip,application/zip" hidden>
+        </label>
+        <p class="muted" id="storage-info"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bouton scanner -->
+  <div class="fab-bar" id="fab-bar">
+    <label class="fab" for="camera-input">
+      <span class="fab-icon">📷</span> Scanner un ticket
+    </label>
+    <label class="fab-secondary" for="library-input" aria-label="Choisir une photo existante">🖼️</label>
+  </div>
+  <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
+  <input type="file" id="library-input" accept="image/*" hidden>
+
+  <!-- Visionneuse photo -->
+  <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt=""></div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
