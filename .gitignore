@@ -4,3 +4,4 @@ Ticket de caisse/
 *.HEIC
 *.heic
 *.pdf
+.devtools/

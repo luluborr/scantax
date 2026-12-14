@@ -6,7 +6,7 @@
 
 const TARGET_YEAR = 2027;
 // À changer à chaque publication (et dans version.json + sw.js)
-const APP_VERSION = '2026-12-14.3';
+const APP_VERSION = '2026-12-14.4';
 
 /* ---------------- Utilitaires ---------------- */
 
@@ -31,6 +31,22 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
 }
 
+// Montant mis en forme pour la grande carte : petite devise, centimes discrets
+function chfHTML(cents) {
+  const [i, d] = (cents / 100).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split('.');
+  return `<span class="cur">CHF</span>${i}<span class="cents">.${d}</span>`;
+}
+// Remplace les <span data-icon="…"> par l'icône dessinée
+function hydrateIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach(el => {
+    if (el.dataset.done) return;
+    el.innerHTML = icon(el.dataset.icon, +el.dataset.size || 20);
+    el.dataset.done = '1';
+  });
+}
+// Petit retour haptique (Android ; ignoré sur iPhone)
+const haptic = (ms = 8) => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(ms); } catch {} };
+
 let toastTimer;
 function toast(msg, ms = 2600) {
   const t = $('#toast');
@@ -42,21 +58,25 @@ function toast(msg, ms = 2600) {
 
 /* ---------------- Catégories (modifiables) ---------------- */
 
+// color = n° de couleur 0–7 (palette validée pour le daltonisme, voir styles.css)
 const DEFAULT_CATS = [
-  { id: 'deplacement', icon: '⛽', name: 'Essence & déplacements' },
-  { id: 'repas',       icon: '🍽️', name: 'Restaurant & nourriture' },
-  { id: 'habits',      icon: '👕', name: 'Habits' },
-  { id: 'formation',   icon: '🎓', name: 'Formation' },
-  { id: 'sponsor',     icon: '🤝', name: 'Sponsor & événements' },
+  { id: 'deplacement', icon: 'fuel',       color: 0, name: 'Essence & déplacements' },
+  { id: 'repas',       icon: 'utensils',   color: 1, name: 'Restaurant & nourriture' },
+  { id: 'habits',      icon: 'shirt',      color: 2, name: 'Habits' },
+  { id: 'formation',   icon: 'graduation', color: 6, name: 'Formation' },
+  { id: 'sponsor',     icon: 'ticket',     color: 4, name: 'Sponsor & événements' },
 ];
 const CAT_PRESETS = [
-  { icon: '💻', name: 'Matériel & électronique' },
-  { icon: '📱', name: 'Téléphone & internet' },
-  { icon: '📚', name: 'Livres & abonnements' },
-  { icon: '🏠', name: 'Bureau à domicile' },
-  { icon: '🩺', name: 'Santé' },
-  { icon: '📦', name: 'Autre' },
+  { icon: 'laptop',  color: 3, name: 'Matériel & électronique' },
+  { icon: 'phone',   color: 5, name: 'Téléphone & internet' },
+  { icon: 'book',    color: 7, name: 'Livres & abonnements' },
+  { icon: 'house',   color: 3, name: 'Bureau à domicile' },
+  { icon: 'health',  color: 7, name: 'Santé' },
+  { icon: 'package', color: 5, name: 'Autre' },
 ];
+// Anciennes catégories (emoji) → icônes dessinées
+const EMOJI_ICON = { '⛽': 'fuel', '🍽️': 'utensils', '🍽': 'utensils', '👕': 'shirt', '🎓': 'graduation', '🤝': 'ticket',
+  '💻': 'laptop', '📱': 'phone', '📚': 'book', '🏠': 'house', '🩺': 'health', '📦': 'package', '🚗': 'car', '✈️': 'plane', '☕': 'coffee', '🎁': 'gift' };
 let CATEGORIES = [];
 let CAT = {};
 function loadCats() {
@@ -64,6 +84,10 @@ function loadCats() {
     const saved = JSON.parse(localStorage.getItem('scantax-cats'));
     CATEGORIES = Array.isArray(saved) && saved.length ? saved : DEFAULT_CATS.map(c => ({ ...c }));
   } catch { CATEGORIES = DEFAULT_CATS.map(c => ({ ...c })); }
+  CATEGORIES.forEach((c, i) => {
+    if (!ICONS[c.icon]) c.icon = EMOJI_ICON[c.icon] || DEFAULT_CATS.find(d => d.id === c.id)?.icon || 'tag';
+    if (!(c.color >= 0 && c.color < 8)) c.color = DEFAULT_CATS.find(d => d.id === c.id)?.color ?? (i % 8);
+  });
   CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 }
 function saveCats() {
@@ -71,7 +95,9 @@ function saveCats() {
   CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 }
 const visibleCats = () => CATEGORIES.filter(c => !c.hidden);
-const catOf = id => CAT[id] || { id, icon: '📄', name: 'Sans catégorie' };
+const catOf = id => CAT[id] || { id, icon: 'tag', color: 7, name: 'Sans catégorie' };
+const catVar = c => `--cc:var(--c${c.color ?? 0})`;
+const catTile = (c, size = 18, big = false) => `<span class="cat-tile${big ? ' big' : ''}" style="${catVar(c)}">${icon(c.icon, size)}</span>`;
 loadCats();
 
 /* ---------------- Base de données (IndexedDB) ---------------- */
@@ -146,11 +172,23 @@ async function reload() {
 
 /* ---------------- Navigation ---------------- */
 
-function show(view, push = true) {
+const TABS = ['home', 'search', 'stats', 'settings'];
+function show(view, push = true, anim) {
   if (push && state.view !== view) state.history.push(state.view);
   state.view = view;
-  document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === 'view-' + view));
-  $('#fab-bar').hidden = !(view === 'home' || view === 'category' || view === 'search');
+  document.querySelectorAll('.view').forEach(v => {
+    const on = v.id === 'view-' + view;
+    v.classList.toggle('active', on);
+    if (on) {
+      v.classList.remove('anim-push', 'anim-pop', 'anim-fade');
+      void v.offsetWidth;
+      v.classList.add('anim-' + (anim || (push ? 'push' : 'pop')));
+    }
+  });
+  // Onglet actif = l'onglet de départ de la pile
+  const tab = TABS.includes(view) ? view : [...state.history].reverse().find(v => TABS.includes(v)) || 'home';
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tab));
+  $('#tabbar').classList.toggle('away', view === 'edit');
   window.scrollTo(0, 0);
   render();
 }
@@ -158,6 +196,27 @@ function back() {
   const prev = state.history.pop() || 'home';
   show(prev, false);
 }
+document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => {
+  haptic();
+  if (state.view === t.dataset.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  state.history = [];
+  if (t.dataset.tab === 'search') state.search.review = false;
+  show(t.dataset.tab, false, 'fade');
+}));
+
+/* ----- Feuilles (scanner / catégorie) ----- */
+function openSheet(id) {
+  document.querySelectorAll('.sheet').forEach(s => (s.hidden = s.id !== id));
+  $('#sheet-backdrop').hidden = false;
+}
+function closeSheets() {
+  document.querySelectorAll('.sheet').forEach(s => (s.hidden = true));
+  $('#sheet-backdrop').hidden = true;
+}
+$('#sheet-backdrop').addEventListener('click', closeSheets);
+document.querySelectorAll('[data-close-sheet]').forEach(b => b.addEventListener('click', closeSheets));
+$('#btn-scan').addEventListener('click', () => { haptic(12); openSheet('scan-sheet'); });
+document.querySelectorAll('#scan-sheet .sheet-option').forEach(l => l.addEventListener('click', () => setTimeout(closeSheets, 50)));
 document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', back));
 
 /* ---------------- Rendu ---------------- */
@@ -178,14 +237,68 @@ function itemHTML(r, showCat) {
   const c = catOf(r.category);
   const title = r.merchant || c.name;
   const meta = [fmtDate(r.date), showCat ? c.name : null, r.note].filter(Boolean).join(' · ');
+  const thumb = thumbUrl(r);
   return `<li class="receipt-item" data-id="${r.id}">
-    <img class="receipt-thumb" src="${thumbUrl(r)}" alt="">
-    <div class="receipt-main">
-      <div class="receipt-title">${esc(title)}${r.review ? ' <span class="badge-review">À vérifier</span>' : ''}${r.pdf ? ' <span class="badge-pdf">PDF</span>' : ''}</div>
-      <div class="receipt-meta">${esc(meta)}</div>
+    <button class="swipe-delete" data-del="${r.id}" aria-label="Supprimer">${icon('trash', 20)}Supprimer</button>
+    <div class="swipe-inner">
+      <span class="receipt-thumb" style="${catVar(c)}">${thumb ? `<img src="${thumb}" alt="" loading="lazy">` : ''}<i class="dot"></i></span>
+      <div class="receipt-main">
+        <div class="receipt-title"><span class="t">${esc(title)}</span>${r.review ? '<span class="badge badge-review">À vérifier</span>' : ''}${r.pdf ? '<span class="badge badge-pdf">PDF</span>' : ''}</div>
+        <div class="receipt-meta">${esc(meta)}</div>
+      </div>
+      <div class="receipt-amount">${chf(r.amount)}</div>
     </div>
-    <div class="receipt-amount">${chf(r.amount)}</div>
   </li>`;
+}
+
+// Illustration des listes vides
+function emptyHTML(title, text) {
+  return `<div class="empty-state">
+    <svg width="74" height="74" viewBox="0 0 74 74" fill="none" aria-hidden="true">
+      <circle cx="37" cy="37" r="36" fill="var(--accent-soft)"/>
+      <path d="M25 18h24v38l-4-3-4 3-4-3-4 3-4-3-4 3z" fill="var(--surface)" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"/>
+      <path d="M30 28h14M30 34h14M30 40h8" stroke="var(--accent)" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+    </svg>
+    <strong>${title}</strong><p>${text}</p></div>`;
+}
+function setEmpty(listSel, id, html) {
+  document.getElementById(id)?.remove();
+  if (html) $(listSel).insertAdjacentHTML('afterend', `<div id="${id}">${html}</div>`);
+}
+
+// Compteur animé (grand total)
+let heroValue = 0, heroAnim = 0;
+function animateTotal(el, to) {
+  cancelAnimationFrame(heroAnim);
+  const from = heroValue, t0 = performance.now(), dur = 700;
+  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.innerHTML = chfHTML(to); heroValue = to; return; }
+  const step = now => {
+    const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+    el.innerHTML = chfHTML(Math.round(from + (to - from) * e));
+    if (k < 1) heroAnim = requestAnimationFrame(step); else heroValue = to;
+  };
+  heroAnim = requestAnimationFrame(step);
+}
+
+// Anneau : part de chaque catégorie dans le total (2 px d'espace entre les segments)
+function ringSVG(parts, total) {
+  const R = 40, C = 2 * Math.PI * R, gap = parts.length > 1 ? 3 : 0;
+  let off = 0;
+  const segs = parts.map(p => {
+    const len = Math.max(0, (p.sum / total) * C - gap);
+    const seg = `<circle class="ring-seg" cx="50" cy="50" r="${R}" fill="none" stroke="var(--c${p.c.color})" stroke-width="10"
+      stroke-linecap="butt" stroke-dasharray="${len.toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"
+      transform="rotate(-90 50 50)" data-cat="${p.c.id}" style="cursor:pointer"><title>${esc(p.c.name)} · ${chf(p.sum)}</title></circle>`;
+    off += (p.sum / total) * C;
+    return seg;
+  }).join('');
+  const top = parts[0];
+  return `<svg viewBox="0 0 100 100" role="img" aria-label="Répartition par catégorie">
+    <circle class="ring-track" cx="50" cy="50" r="${R}" fill="none" stroke-width="10"/>
+    ${segs}
+    ${top ? `<text class="ring-pct" x="50" y="52" text-anchor="middle">${Math.round(top.sum / total * 100)}%</text>
+    <text class="ring-sub" x="50" y="64" text-anchor="middle">${esc(top.c.name.split(/[ &]/)[0])}</text>` : ''}
+  </svg>`;
 }
 
 function renderHome() {
@@ -193,49 +306,57 @@ function renderHome() {
   const rs = yearReceipts();
   const total = rs.reduce((s, r) => s + r.amount, 0);
   $('#total-year').textContent = state.year;
-  $('#total-amount').textContent = chf(total);
+  animateTotal($('#total-amount'), total);
   $('#total-count').textContent = plural(rs.length, 'justificatif');
 
   const toReview = rs.filter(r => r.review).length;
   const rb = $('#review-banner');
   rb.hidden = !toReview;
-  rb.textContent = `⚠︎ ${toReview} justificatif${toReview > 1 ? 's' : ''} à vérifier`;
+  rb.innerHTML = `${icon('alert', 19)}<span>${toReview} justificatif${toReview > 1 ? 's' : ''} à vérifier</span><span>${icon('chevronRight', 18)}</span>`;
 
   // Catégories visibles + catégories masquées qui contiennent encore des tickets cette année
   const shown = CATEGORIES.filter(c => !c.hidden || rs.some(r => r.category === c.id));
-  $('#cat-grid').innerHTML = shown.map(c => {
+  const sums = shown.map(c => {
     const items = rs.filter(r => r.category === c.id);
-    const sum = items.reduce((s, r) => s + r.amount, 0);
-    return `<button class="cat-card" data-cat="${c.id}">
-      <span class="cat-icon">${esc(c.icon)}</span>
+    return { c, n: items.length, sum: items.reduce((s, r) => s + r.amount, 0) };
+  });
+  const ringParts = sums.filter(p => p.sum > 0).sort((a, b) => b.sum - a.sum);
+  $('#hero-ring').innerHTML = total ? ringSVG(ringParts, total) : ringSVG([], 1);
+  $('#cat-grid').innerHTML = sums.map(({ c, n, sum }) => `<button class="cat-card" data-cat="${c.id}" style="${catVar(c)}">
+      ${catTile(c, 19)}
       <span class="cat-name">${esc(c.name)}</span>
       <span class="cat-sum">${chf(sum)}</span>
-      <span class="cat-count">${plural(items.length, 'ticket')}</span>
-    </button>`;
-  }).join('');
+      <span class="cat-meter"><i data-w="${total ? (sum / total * 100).toFixed(1) : 0}"></i></span>
+      <span class="cat-count">${plural(n, 'ticket')}${total && sum ? ' · ' + Math.round(sum / total * 100) + ' %' : ''}</span>
+    </button>`).join('');
+  growBars('#cat-grid');
 
-  const recent = rs.slice(0, 8);
+  const recent = rs.slice(0, 6);
   $('#recent-list').innerHTML = recent.map(r => itemHTML(r, true)).join('');
-  document.getElementById('home-empty')?.remove();
-  if (!recent.length) {
-    $('#recent-list').insertAdjacentHTML('afterend',
-      `<p class="empty" id="home-empty">Aucun justificatif pour ${state.year}.<br>Appuie sur « Scanner un ticket » pour commencer.</p>`);
-  }
+  $('#btn-see-all').hidden = rs.length <= recent.length;
+  setEmpty('#recent-list', 'home-empty', recent.length ? '' :
+    emptyHTML(`Aucun justificatif pour ${state.year}`, 'Touche le bouton de scan en bas pour ajouter ton premier ticket.'));
   renderVersion();
+}
+
+// Les barres partent de zéro puis s'allongent
+function growBars(sel) {
+  requestAnimationFrame(() => requestAnimationFrame(() =>
+    document.querySelectorAll(`${sel} [data-w]`).forEach(i => (i.style.width = i.dataset.w + '%'))));
 }
 
 function renderCategory() {
   const c = catOf(state.category);
   const items = yearReceipts().filter(r => r.category === c.id);
-  $('#cat-title').textContent = `${c.icon} ${c.name}`;
-  $('#cat-total').textContent = chf(items.reduce((s, r) => s + r.amount, 0));
-  $('#cat-count').textContent = `${plural(items.length, 'ticket')} · ${state.year}`;
+  $('#cat-nav-title').textContent = c.name;
+  $('#cat-hero').innerHTML = `${catTile(c, 26, true)}<div><div class="big-sum">${chf(items.reduce((s, r) => s + r.amount, 0))}</div>
+    <div class="sub">${plural(items.length, 'ticket')} · ${state.year}</div></div>`;
   $('#cat-list').innerHTML = items.map(r => itemHTML(r, false)).join('');
-  document.getElementById('cat-empty')?.remove();
-  if (!items.length) $('#cat-list').insertAdjacentHTML('afterend', `<p class="empty" id="cat-empty">Aucun ticket dans cette catégorie.</p>`);
+  setEmpty('#cat-list', 'cat-empty', items.length ? '' : emptyHTML('Aucun ticket ici', `Rien dans « ${esc(c.name)} » pour ${state.year}.`));
 }
 
 async function renderSettings() {
+  $('#export-year').textContent = state.year;
   let info = `${plural(state.receipts.length, 'justificatif')} enregistré${state.receipts.length > 1 ? 's' : ''} au total.`;
   try {
     if (navigator.storage?.estimate) {
@@ -248,11 +369,107 @@ async function renderSettings() {
   renderVersion();
 }
 
+/* ---------------- Statistiques ---------------- */
+
+const MONTHS_SHORT = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
+function renderStats() {
+  const rs = yearReceipts();
+  const total = rs.reduce((s, r) => s + r.amount, 0);
+  $('#stats-year').textContent = 'Année ' + state.year;
+  const months = Array.from({ length: 12 }, (_, i) => {
+    const items = rs.filter(r => +r.date.slice(5, 7) === i + 1);
+    return { i, n: items.length, sum: items.reduce((s, r) => s + r.amount, 0) };
+  });
+  const best = months.reduce((a, b) => (b.sum > a.sum ? b : a), months[0]);
+  const biggest = rs.reduce((a, b) => (!a || b.amount > a.amount ? b : a), null);
+  const kchf = c => `<span class="kcur">CHF</span>${(c / 100).toLocaleString('de-CH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const kpi = (label, value, sub) => `<div class="kpi"><div class="kpi-label">${label}</div><div class="kpi-value">${value}</div><div class="kpi-sub">${sub}</div></div>`;
+  $('#kpi-row').innerHTML =
+    kpi('Total', kchf(total), plural(rs.length, 'justificatif')) +
+    kpi('Moyenne', rs.length ? kchf(Math.round(total / rs.length)) : '–', 'par justificatif') +
+    kpi('Meilleur mois', best.sum ? MONTHS[best.i][0].toUpperCase() + MONTHS[best.i].slice(1) : '–', best.sum ? chf(best.sum) : 'aucun') +
+    kpi('Plus gros ticket', biggest ? kchf(biggest.amount) : '–', biggest ? esc(biggest.merchant || catOf(biggest.category).name) : 'aucun');
+
+  // Barres mensuelles (une série → pas de légende ; étiquette seulement sur le plus haut mois)
+  const W = 340, H = 170, padL = 4, padB = 22, padT = 18, bw = 16;
+  const max = Math.max(1, ...months.map(m => m.sum));
+  const nice = niceMax(max);
+  const x = i => padL + (W - padL * 2) / 12 * (i + 0.5);
+  const y = v => padT + (H - padT - padB) * (1 - v / nice);
+  const grid = [0, 0.5, 1].map(k => `<line class="grid" x1="0" x2="${W}" y1="${y(nice * k)}" y2="${y(nice * k)}"/>`).join('');
+  const bars = months.map(m => {
+    const h = Math.max(m.sum ? 3 : 0, y(0) - y(m.sum));
+    return `<path class="bar bar-grow" style="animation-delay:${m.i * 35}ms" d="${barPath(x(m.i) - bw / 2, y(0) - h, bw, h, 4)}"/>`;
+  }).join('');
+  const labels = months.map(m => `<text class="axis-label" x="${x(m.i)}" y="${H - 6}" text-anchor="middle">${MONTHS_SHORT[m.i].slice(0, 1).toUpperCase()}</text>`).join('');
+  const peak = best.sum ? `<text class="bar-label" x="${x(best.i)}" y="${y(best.sum) - 6}" text-anchor="middle">${Math.round(best.sum / 100).toLocaleString('de-CH')}</text>` : '';
+  const hits = months.map(m => `<rect class="hit" data-m="${m.i}" x="${x(m.i) - 14}" y="0" width="28" height="${H}"/>`).join('');
+  $('#month-chart').innerHTML = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Dépenses déductibles par mois">${grid}${bars}${labels}${peak}${hits}</svg>`;
+  $('#month-table').innerHTML = '<tr><th>Mois</th><th>Tickets</th><th>CHF</th></tr>' +
+    months.map(m => `<tr><td>${MONTHS[m.i][0].toUpperCase() + MONTHS[m.i].slice(1)}</td><td>${m.n}</td><td>${plain(m.sum)}</td></tr>`).join('');
+  state.statsMonths = months;
+
+  const cats = CATEGORIES.map(c => {
+    const items = rs.filter(r => r.category === c.id);
+    return { c, n: items.length, sum: items.reduce((s, r) => s + r.amount, 0) };
+  }).filter(p => p.n || !p.c.hidden).sort((a, b) => b.sum - a.sum);
+  const cmax = Math.max(1, ...cats.map(p => p.sum));
+  $('#cat-bars').innerHTML = rs.length ? cats.map(({ c, n, sum }) => `<button class="cat-bar" data-cat="${c.id}" style="${catVar(c)}">
+      ${catTile(c, 17)}
+      <span><span class="cat-bar-top"><span class="n">${esc(c.name)}</span><span class="v">${chf(sum)}<span class="p">${total ? Math.round(sum / total * 100) : 0} %</span></span></span>
+      <span class="cat-bar-track"><i data-w="${(sum / cmax * 100).toFixed(1)}"></i></span></span>
+    </button>`).join('') : '<div class="muted-empty">Pas encore de données pour ' + state.year + '.</div>';
+  growBars('#cat-bars');
+}
+function niceMax(v) {
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  return [1, 2, 2.5, 5, 10].map(k => k * p).find(n => n >= v);
+}
+// Barre aux coins supérieurs arrondis, posée sur la ligne de base
+function barPath(x, y, w, h, r) {
+  r = Math.min(r, h, w / 2);
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`;
+}
+
+function showTip(html, cx, cy) {
+  const t = $('#chart-tip');
+  t.innerHTML = html;
+  t.hidden = false;
+  t.style.left = Math.max(70, Math.min(innerWidth - 70, cx)) + 'px';
+  t.style.top = cy + 'px';
+}
+const hideTip = () => ($('#chart-tip').hidden = true);
+$('#month-chart').addEventListener('pointermove', e => {
+  const h = e.target.closest('[data-m]');
+  if (!h) return hideTip();
+  const m = state.statsMonths[+h.dataset.m];
+  const r = h.getBoundingClientRect();
+  document.querySelectorAll('#month-chart .bar').forEach((b, i) => b.classList.toggle('dim', i !== m.i));
+  showTip(`${MONTHS[m.i][0].toUpperCase() + MONTHS[m.i].slice(1)} ${state.year}<br><strong>${chf(m.sum)}</strong> · ${plural(m.n, 'ticket')}`, r.left + r.width / 2, r.top + 8);
+});
+$('#month-chart').addEventListener('pointerleave', () => {
+  hideTip();
+  document.querySelectorAll('#month-chart .bar').forEach(b => b.classList.remove('dim'));
+});
+$('#month-chart').addEventListener('click', e => {
+  const h = e.target.closest('[data-m]');
+  if (!h) return;
+  hideTip();
+  Object.assign(state.search, { q: '', year: 'current', month: String(+h.dataset.m + 1).padStart(2, '0'), cat: '', review: false });
+  show('search');
+});
+$('#cat-bars').addEventListener('click', e => {
+  const b = e.target.closest('[data-cat]');
+  if (b) { state.category = b.dataset.cat; show('category'); }
+});
+
 function render() {
+  hideTip();
   if (state.view === 'home') renderHome();
   else if (state.view === 'category') renderCategory();
   else if (state.view === 'settings') renderSettings();
   else if (state.view === 'search') renderSearch();
+  else if (state.view === 'stats') renderStats();
   else if (state.view === 'categories') renderCatEditor();
 }
 
@@ -266,7 +483,7 @@ function renderVersion() {
   else if (!version.latest) status = 'vérification…';
   else if (version.latest > APP_VERSION) status = 'mise à jour disponible';
   else status = '✓ à jour';
-  $('#home-version').textContent = `Version du ${versionLabel(APP_VERSION)} · ${status}`;
+  $('#home-version').innerHTML = `Version du ${versionLabel(APP_VERSION)} · <span class="${status.startsWith('✓') ? 'ok' : ''}">${status}</span>`;
   $('#version-info').textContent = `Version du ${versionLabel(APP_VERSION)}`;
   $('#version-status').textContent =
     version.offline ? 'Hors ligne : la vérification se fera à la prochaine connexion.'
@@ -326,14 +543,21 @@ $('#year-select').addEventListener('change', e => {
   localStorage.setItem('scantax-year', state.year);
   render();
 });
-$('#btn-settings').addEventListener('click', () => show('settings'));
-$('#btn-search').addEventListener('click', () => { state.search.review = false; show('search'); });
+$('#btn-see-all').addEventListener('click', () => {
+  Object.assign(state.search, { q: '', year: 'current', month: '', cat: '', review: false });
+  state.history = [];
+  show('search', false, 'fade');
+});
 $('#review-banner').addEventListener('click', () => {
   Object.assign(state.search, { q: '', year: 'current', month: '', cat: '', review: true });
   show('search');
 });
 $('#btn-manage-cats').addEventListener('click', () => show('categories'));
 
+$('#hero-ring').addEventListener('click', e => {
+  const b = e.target.closest('[data-cat]');
+  if (b) { state.category = b.dataset.cat; show('category'); }
+});
 $('#cat-grid').addEventListener('click', e => {
   const b = e.target.closest('[data-cat]');
   if (!b) return;
@@ -342,12 +566,72 @@ $('#cat-grid').addEventListener('click', e => {
 });
 
 function onListClick(e) {
+  const del = e.target.closest('[data-del]');
+  if (del) return deleteReceipt(del.dataset.del);
   const li = e.target.closest('[data-id]');
   if (!li) return;
+  const inner = li.querySelector('.swipe-inner');
+  if (inner.dataset.open) { closeSwipe(inner); return; }
+  if (swipe.moved) return;
   const rec = state.receipts.find(r => r.id === li.dataset.id);
   if (rec) openEditor({ ...rec }, false);
 }
-['#recent-list', '#cat-list', '#s-list'].forEach(s => $(s).addEventListener('click', onListClick));
+
+// Glisser un ticket vers la gauche → bouton Supprimer
+const swipe = { el: null, x0: 0, y0: 0, dx: 0, active: false, moved: false };
+function closeSwipe(el) {
+  el.style.transform = '';
+  delete el.dataset.open;
+  setTimeout(() => { if (!el.dataset.open && !el.classList.contains('dragging')) el.parentElement?.classList.remove('swiping'); }, 300);
+}
+function onSwipeDown(e) {
+  const el = e.target.closest('.swipe-inner');
+  document.querySelectorAll('.swipe-inner[data-open]').forEach(o => o !== el && closeSwipe(o));
+  if (!el) return;
+  Object.assign(swipe, { el, x0: e.clientX, y0: e.clientY, dx: 0, active: false, moved: false, base: el.dataset.open ? -88 : 0 });
+}
+function onSwipeMove(e) {
+  if (!swipe.el) return;
+  const dx = e.clientX - swipe.x0, dy = e.clientY - swipe.y0;
+  if (!swipe.active) {
+    if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.4) { swipe.active = true; swipe.moved = true; swipe.el.classList.add('dragging'); swipe.el.parentElement.classList.add('swiping'); }
+    else if (Math.abs(dy) > 10) { swipe.el = null; return; }
+    else return;
+  }
+  swipe.dx = Math.max(-120, Math.min(0, swipe.base + dx));
+  swipe.el.style.transform = `translateX(${swipe.dx}px)`;
+}
+function onSwipeUp() {
+  const el = swipe.el;
+  swipe.el = null;
+  if (!el || !swipe.active) return;
+  el.classList.remove('dragging');
+  if (swipe.dx < -44) { el.style.transform = 'translateX(-88px)'; el.dataset.open = '1'; haptic(); }
+  else closeSwipe(el);
+  setTimeout(() => (swipe.moved = false), 50);
+}
+['#recent-list', '#cat-list', '#s-list'].forEach(sel => {
+  const l = $(sel);
+  l.addEventListener('click', onListClick);
+  l.addEventListener('pointerdown', onSwipeDown);
+});
+window.addEventListener('pointermove', onSwipeMove);
+window.addEventListener('pointerup', onSwipeUp);
+window.addEventListener('pointercancel', onSwipeUp);
+
+async function deleteReceipt(id) {
+  const rec = state.receipts.find(r => r.id === id);
+  if (!rec) return;
+  if (!confirm(`Supprimer ce justificatif de ${chf(rec.amount)}${rec.merchant ? ' (' + rec.merchant + ')' : ''} ?\nLa photo sera effacée définitivement.`)) {
+    document.querySelectorAll('.swipe-inner[data-open]').forEach(closeSwipe);
+    return;
+  }
+  await db.del(id);
+  dropThumb(id);
+  await reload();
+  render();
+  toast('Supprimé');
+}
 
 /* ---------------- Recherche et filtres ---------------- */
 
@@ -359,7 +643,7 @@ function renderSearch() {
   $('#s-year').value = s.year;
   $('#s-month').innerHTML = `<option value="">Tous les mois</option>` + MONTHS.map((m, i) => `<option value="${String(i + 1).padStart(2, '0')}">${m[0].toUpperCase() + m.slice(1)}</option>`).join('');
   $('#s-month').value = s.month;
-  $('#s-cat').innerHTML = `<option value="">Toutes catégories</option>` + CATEGORIES.map(c => `<option value="${c.id}">${esc(c.icon + ' ' + c.name)}</option>`).join('');
+  $('#s-cat').innerHTML = `<option value="">Toutes catégories</option>` + CATEGORIES.map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('');
   $('#s-cat').value = s.cat;
   $('#s-review').checked = s.review;
   renderSearchResults();
@@ -381,8 +665,7 @@ function renderSearchResults() {
   $('#s-total').textContent = chf(items.reduce((t, r) => t + r.amount, 0));
   $('#s-count').textContent = plural(items.length, 'justificatif');
   $('#s-list').innerHTML = items.map(r => itemHTML(r, true)).join('');
-  document.getElementById('s-empty')?.remove();
-  if (!items.length) $('#s-list').insertAdjacentHTML('afterend', `<p class="empty" id="s-empty">Aucun résultat.</p>`);
+  setEmpty('#s-list', 's-empty', items.length ? '' : emptyHTML('Aucun résultat', 'Essaie un autre mot ou enlève un filtre.'));
 }
 $('#s-query').addEventListener('input', e => { state.search.q = e.target.value; renderSearchResults(); });
 $('#s-year').addEventListener('change', e => { state.search.year = e.target.value; renderSearchResults(); });
@@ -397,36 +680,70 @@ function renderCatEditor() {
   $('#cat-edit-list').innerHTML = CATEGORIES.map((c, i) => {
     const n = used(c.id);
     return `<li class="cat-edit ${c.hidden ? 'is-hidden' : ''}" data-id="${c.id}">
-      <input class="cat-edit-icon" value="${esc(c.icon)}" maxlength="4" aria-label="Icône">
-      <div class="cat-edit-main">
-        <input class="cat-edit-name" value="${esc(c.name)}" aria-label="Nom">
+      ${catTile(c, 18)}
+      <button class="cat-edit-main" data-act="edit">
+        <span class="cat-edit-name">${esc(c.name)}</span>
         <span class="cat-edit-count">${plural(n, 'ticket')}${c.hidden ? ' · masquée' : ''}</span>
-      </div>
+      </button>
       <div class="cat-edit-actions">
-        <button class="mini-btn" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button>
-        <button class="mini-btn" data-act="toggle" aria-label="${c.hidden ? 'Afficher' : 'Masquer'}" title="${c.hidden ? 'Afficher' : 'Masquer'}">${c.hidden ? '🙈' : '👁'}</button>
-        ${n ? '' : '<button class="mini-btn danger" data-act="delete" aria-label="Supprimer" title="Supprimer">🗑</button>'}
+        <button class="icon-btn" data-act="up" ${i === 0 ? 'disabled' : ''} aria-label="Monter" title="Monter">${icon('arrowUp', 18)}</button>
+        <button class="icon-btn" data-act="toggle" aria-label="${c.hidden ? 'Afficher' : 'Masquer'}" title="${c.hidden ? 'Afficher' : 'Masquer'}">${icon(c.hidden ? 'eyeOff' : 'eye', 18)}</button>
+        ${n ? '' : `<button class="icon-btn danger" data-act="delete" aria-label="Supprimer" title="Supprimer">${icon('trash', 18)}</button>`}
       </div>
     </li>`;
   }).join('');
-  $('#cat-presets').innerHTML = CAT_PRESETS.filter(p => !CATEGORIES.some(c => c.name === p.name))
-    .map(p => `<button type="button" class="chip" data-icon="${p.icon}" data-name="${esc(p.name)}">${p.icon} ${esc(p.name)}</button>`).join('');
 }
 
-$('#cat-edit-list').addEventListener('change', e => {
-  const li = e.target.closest('[data-id]');
-  if (!li) return;
-  const c = CAT[li.dataset.id];
-  if (e.target.classList.contains('cat-edit-icon')) c.icon = e.target.value.trim() || '📄';
-  if (e.target.classList.contains('cat-edit-name')) c.name = e.target.value.trim() || c.name;
-  saveCats();
-  toast('Catégorie modifiée');
+// Feuille « modifier / nouvelle catégorie »
+const catDraft = { id: null, name: '', icon: 'tag', color: 0 };
+function openCatSheet(id) {
+  const c = id ? CAT[id] : null;
+  const used = new Set(CATEGORIES.map(x => x.color));
+  Object.assign(catDraft, c ? { id, name: c.name, icon: c.icon, color: c.color }
+    : { id: null, name: '', icon: 'tag', color: [0, 1, 2, 3, 4, 5, 6, 7].find(k => !used.has(k)) ?? 0 });
+  $('#cs-name').value = catDraft.name;
+  $('#cs-presets').innerHTML = c ? '' : CAT_PRESETS.filter(p => !CATEGORIES.some(x => x.name === p.name))
+    .map(p => `<button type="button" class="chip" style="--cc:var(--c${p.color})" data-preset="${esc(p.name)}">${icon(p.icon, 16)}${esc(p.name)}</button>`).join('');
+  $('#cs-colors').innerHTML = [0, 1, 2, 3, 4, 5, 6, 7].map(k => `<button type="button" class="swatch" style="--cc:var(--c${k})" data-color="${k}" aria-label="Couleur ${k + 1}"></button>`).join('');
+  $('#cs-icons').innerHTML = CAT_ICON_KEYS.map(k => `<button type="button" data-ic="${k}" aria-label="${k}">${icon(k, 22)}</button>`).join('');
+  paintCatSheet();
+  openSheet('cat-sheet');
+}
+function paintCatSheet() {
+  const c = { icon: catDraft.icon, color: catDraft.color };
+  $('#cs-preview').outerHTML = `<span class="cat-tile big" id="cs-preview" style="${catVar(c)}">${icon(c.icon, 26)}</span>`;
+  $('#cat-sheet').style.setProperty('--cc', `var(--c${c.color})`);
+  document.querySelectorAll('#cs-colors .swatch').forEach(b => b.classList.toggle('selected', +b.dataset.color === c.color));
+  document.querySelectorAll('#cs-icons [data-ic]').forEach(b => b.classList.toggle('selected', b.dataset.ic === c.icon));
+}
+$('#cs-colors').addEventListener('click', e => { const b = e.target.closest('[data-color]'); if (b) { catDraft.color = +b.dataset.color; paintCatSheet(); } });
+$('#cs-icons').addEventListener('click', e => { const b = e.target.closest('[data-ic]'); if (b) { catDraft.icon = b.dataset.ic; paintCatSheet(); } });
+$('#cs-presets').addEventListener('click', e => {
+  const b = e.target.closest('[data-preset]');
+  if (!b) return;
+  const p = CAT_PRESETS.find(x => x.name === b.dataset.preset);
+  Object.assign(catDraft, { icon: p.icon, color: p.color });
+  $('#cs-name').value = p.name;
+  paintCatSheet();
 });
+$('#cs-save').addEventListener('click', () => {
+  const name = $('#cs-name').value.trim();
+  if (!name) return toast('Indique un nom');
+  if (catDraft.id) Object.assign(CAT[catDraft.id], { name, icon: catDraft.icon, color: catDraft.color });
+  else CATEGORIES.push({ id: 'c-' + uid(), name, icon: catDraft.icon, color: catDraft.color });
+  saveCats();
+  closeSheets();
+  renderCatEditor();
+  toast(catDraft.id ? 'Catégorie modifiée' : `« ${name} » ajoutée`);
+});
+$('#btn-new-cat').addEventListener('click', () => openCatSheet(null));
+
 $('#cat-edit-list').addEventListener('click', e => {
   const b = e.target.closest('[data-act]');
   if (!b) return;
   const id = b.closest('[data-id]').dataset.id;
   const i = CATEGORIES.findIndex(c => c.id === id);
+  if (b.dataset.act === 'edit') return openCatSheet(id);
   if (b.dataset.act === 'up' && i > 0) [CATEGORIES[i - 1], CATEGORIES[i]] = [CATEGORIES[i], CATEGORIES[i - 1]];
   if (b.dataset.act === 'toggle') {
     if (!CATEGORIES[i].hidden && visibleCats().length <= 1) return toast('Il faut garder au moins une catégorie');
@@ -438,22 +755,6 @@ $('#cat-edit-list').addEventListener('click', e => {
   }
   saveCats();
   renderCatEditor();
-});
-$('#cat-presets').addEventListener('click', e => {
-  const b = e.target.closest('[data-name]');
-  if (!b) return;
-  $('#new-cat-icon').value = b.dataset.icon;
-  $('#new-cat-name').value = b.dataset.name;
-});
-$('#btn-add-cat').addEventListener('click', () => {
-  const name = $('#new-cat-name').value.trim();
-  if (!name) return toast('Indique un nom');
-  CATEGORIES.push({ id: 'c-' + uid(), icon: $('#new-cat-icon').value.trim() || '📄', name });
-  saveCats();
-  $('#new-cat-icon').value = '';
-  $('#new-cat-name').value = '';
-  renderCatEditor();
-  toast(`« ${name} » ajoutée`);
 });
 
 /* ---------------- Images ---------------- */
@@ -554,14 +855,16 @@ function cropImage(img) {
   return new Promise(resolve => {
     const W = imgW(img), H = imgH(img);
     const box = OCR.findReceiptBox(img);
-    let pts = box
+    const full = [[0, 0], [W, 0], [W, H], [0, H]];
+    let target = box
       ? [[box.x, box.y], [box.x + box.w, box.y], [box.x + box.w, box.y + box.h], [box.x, box.y + box.h]]
-      : [[0, 0], [W, 0], [W, H], [0, H]];
-    pts = pts.map(([x, y]) => [Math.max(0, Math.min(W, x)), Math.max(0, Math.min(H, y))]);
+      : full;
+    target = target.map(([x, y]) => [Math.max(0, Math.min(W, x)), Math.max(0, Math.min(H, y))]);
+    let pts = full.map(p => [...p]);
+    let glow = 0;   // éclat quand le ticket est détecté
 
     const overlay = $('#crop'), stage = $('#crop-stage'), canvas = $('#crop-canvas');
     overlay.hidden = false;
-    $('#fab-bar').hidden = true;
     $('#crop-title').textContent = queue.total > 1 ? `Ticket ${queue.pos}/${queue.total} · ajuste les coins` : 'Ajuste les coins du ticket';
     const dpr = window.devicePixelRatio || 1;
     const preview = drawScaled(img, 1600);
@@ -589,12 +892,44 @@ function cropImage(img) {
       ctx.fill('evenodd');
       ctx.beginPath();
       ctx.moveTo(...sp[0]); sp.slice(1).forEach(p => ctx.lineTo(...p)); ctx.closePath();
-      ctx.strokeStyle = '#5eead4'; ctx.lineWidth = 2; ctx.stroke();
+      if (glow > 0) { ctx.save(); ctx.shadowColor = '#3fd6b8'; ctx.shadowBlur = 24 * glow; ctx.strokeStyle = `rgba(63,214,184,${glow})`; ctx.lineWidth = 6; ctx.stroke(); ctx.restore(); }
+      ctx.strokeStyle = '#3fd6b8'; ctx.lineWidth = 2; ctx.stroke();
       sp.forEach(([x, y], i) => {
         ctx.beginPath(); ctx.arc(x, y, i === drag ? 15 : 12, 0, Math.PI * 2);
-        ctx.fillStyle = 'rgba(94,234,212,0.25)'; ctx.fill();
+        ctx.fillStyle = 'rgba(63,214,184,0.28)'; ctx.fill();
         ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
       });
+      if (drag >= 0) drawLoupe(ctx, sp[drag], pts[drag]);
+    }
+    // Loupe : agrandit la zone sous le doigt, affichée dans le coin opposé
+    function drawLoupe(ctx, [sx, sy], [ix, iy]) {
+      const R = 58, zoom = 2.6, cw = canvas.width / dpr;
+      const lx = sx < cw / 2 ? cw - R - 14 : R + 14, ly = R + 14;
+      const k = preview.width / W;
+      const srcR = R / (scale * zoom);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2); ctx.closePath();
+      ctx.fillStyle = '#000'; ctx.fill();
+      ctx.clip();
+      ctx.drawImage(preview, (ix - srcR) * k, (iy - srcR) * k, srcR * 2 * k, srcR * 2 * k, lx - R, ly - R, R * 2, R * 2);
+      ctx.strokeStyle = '#3fd6b8'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(lx - 10, ly); ctx.lineTo(lx + 10, ly); ctx.moveTo(lx, ly - 10); ctx.lineTo(lx, ly + 10); ctx.stroke();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(lx, ly, R, 0, Math.PI * 2);
+      ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
+    }
+    // Les coins glissent des bords de la photo jusqu'au ticket détecté
+    function intro() {
+      const t0 = performance.now(), dur = box ? 650 : 0;
+      const step = now => {
+        const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - Math.pow(1 - k, 3);
+        if (drag < 0) pts = full.map((p, i) => [p[0] + (target[i][0] - p[0]) * e, p[1] + (target[i][1] - p[1]) * e]);
+        glow = box ? Math.sin(Math.min(1, k * 1.1) * Math.PI) : 0;
+        draw();
+        if (k < 1) requestAnimationFrame(step);
+        else { glow = 0; draw(); if (box) haptic(10); }
+      };
+      requestAnimationFrame(step);
     }
     function pos(e) {
       const r = canvas.getBoundingClientRect();
@@ -606,7 +941,7 @@ function cropImage(img) {
       pts.map(toScreen).forEach(([px, py], i) => { const d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; best = i; } });
       if (best < 0) return;
       drag = best;
-      canvas.setPointerCapture(e.pointerId);
+      try { canvas.setPointerCapture(e.pointerId); } catch {}
       e.preventDefault();
       draw();
     }
@@ -625,7 +960,6 @@ function cropImage(img) {
       canvas.removeEventListener('pointercancel', up);
       window.removeEventListener('resize', layout);
       $('#crop-ok').onclick = $('#crop-full').onclick = $('#crop-cancel').onclick = null;
-      $('#fab-bar').hidden = !(state.view === 'home' || state.view === 'category' || state.view === 'search');
       resolve(result);
     }
     canvas.addEventListener('pointerdown', down);
@@ -639,7 +973,7 @@ function cropImage(img) {
     };
     $('#crop-full').onclick = () => done(img);
     $('#crop-cancel').onclick = () => done(null);
-    requestAnimationFrame(layout);
+    requestAnimationFrame(() => { layout(); intro(); });
   });
 }
 
@@ -648,7 +982,7 @@ function cropImage(img) {
 function renderChips(selected) {
   const cats = CATEGORIES.filter(c => !c.hidden || c.id === selected);
   $('#f-cat').innerHTML = cats.map(c =>
-    `<button type="button" class="chip ${c.id === selected ? 'selected' : ''}" data-cat="${c.id}">${esc(c.icon)} ${esc(c.name)}</button>`
+    `<button type="button" class="chip ${c.id === selected ? 'selected' : ''}" data-cat="${c.id}" style="${catVar(c)}">${icon(c.icon, 17)}${esc(c.name)}</button>`
   ).join('');
 }
 $('#f-cat').addEventListener('click', e => {
@@ -667,6 +1001,9 @@ function checkDateWarn() {
   } else w.hidden = true;
 }
 $('#f-date').addEventListener('change', checkDateWarn);
+// Le champ montant s'adapte à sa longueur (reste centré)
+const fitAmount = () => { const el = $('#f-amount'); el.style.width = (Math.max(4, (el.value || el.placeholder).length) + 0.6) + 'ch'; };
+$('#f-amount').addEventListener('input', fitAmount);
 ['#f-amount', '#f-date', '#f-merchant'].forEach(s =>
   $(s).addEventListener('input', e => e.target.classList.remove('guessed')));
 
@@ -696,11 +1033,13 @@ function openEditor(rec, isNew) {
   renderChips(rec.category);
   setPhoto(rec.photo);
   $('#btn-delete').hidden = isNew;
-  $('#edit-cancel').textContent = isNew && queue.total > 1 ? '‹ Passer' : '‹ Annuler';
+  $('#edit-cancel-label').textContent = isNew && queue.total > 1 ? 'Passer' : isNew ? 'Annuler' : 'Retour';
   $('#ocr-status').hidden = true;
+  $('#scan-line').hidden = true;
   clearOcrUi();
   updatePdfLink();
   checkDateWarn();
+  fitAmount();
   if (state.view !== 'edit') show('edit');
   else window.scrollTo(0, 0);
 }
@@ -884,6 +1223,7 @@ function applyResult(res, run) {
   let found = 0;
   const amountEl = $('#f-amount'), dateEl = $('#f-date'), merchEl = $('#f-merchant');
   if (res.amount && !amountEl.value) { amountEl.value = plain(res.amount); amountEl.classList.add('guessed'); found++; }
+  fitAmount();
   if (res.date && !dateEl.classList.contains('touched')) { dateEl.value = res.date; dateEl.classList.add('guessed'); found++; }
   if (res.merchant && !merchEl.value) { merchEl.value = res.merchant; merchEl.classList.add('guessed'); }
   const cat = res.category && CAT[res.category] && !CAT[res.category].hidden ? res.category : null;
@@ -896,7 +1236,7 @@ function applyResult(res, run) {
   }
 
   renderSuggest($('#amount-suggest'), res.amounts, amountEl.value, v => plain(+v), v => {
-    amountEl.value = plain(+v); amountEl.classList.remove('guessed');
+    amountEl.value = plain(+v); amountEl.classList.remove('guessed'); fitAmount();
   });
   renderSuggest($('#date-suggest'), res.dates, dateEl.value, v => (v.includes('-') ? fmtDate(v) : v), v => {
     dateEl.value = v; dateEl.classList.remove('guessed'); dateEl.classList.add('touched'); checkDateWarn();
@@ -915,6 +1255,8 @@ function applyResult(res, run) {
 
   checkDateWarn();
   $('#ocr-status').hidden = true;
+  $('#scan-line').hidden = true;
+  haptic(10);
   toast(found ? 'Vérifie les champs surlignés' : 'Montant non trouvé, saisis-le à la main');
 }
 
@@ -923,6 +1265,7 @@ async function runOcr(img) {
   const status = $('#ocr-status');
   const label = $('#ocr-text');
   status.hidden = false;
+  $('#scan-line').hidden = false;
   label.textContent = 'Lecture du ticket…';
   clearOcrUi();
   let pass = 1;
@@ -938,6 +1281,7 @@ async function runOcr(img) {
     console.warn(err);
     if (run === state.ocrRun) {
       status.hidden = true;
+      $('#scan-line').hidden = true;
       if (state.editing?._isNew) $('#f-review').checked = true;
       toast('Lecture automatique indisponible, saisie manuelle');
     }
@@ -1175,8 +1519,10 @@ $('#restore-input').addEventListener('change', async e => {
 (async function init() {
   const saved = +localStorage.getItem('scantax-year');
   state.year = saved || Math.max(TARGET_YEAR, new Date().getFullYear());
+  hydrateIcons();
   await reload();
-  show('home', false);
+  show('home', false, 'fade');
+  setTimeout(() => $('#splash').classList.add('out'), 350);
 
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

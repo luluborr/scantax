@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>ScanTax</title>
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#f3f3f0" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0b0d10" media="(prefers-color-scheme: dark)">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -12,150 +13,187 @@
   <link rel="apple-touch-icon" href="icons/icon-180.png">
   <link rel="icon" type="image/png" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-startup-image" media="(device-width: 440px) and (device-height: 956px) and (-webkit-device-pixel-ratio: 3)" href="icons/splash-1320x2868.jpg">
+  <link rel="apple-touch-startup-image" media="(device-width: 430px) and (device-height: 932px) and (-webkit-device-pixel-ratio: 3)" href="icons/splash-1290x2796.jpg">
+  <link rel="apple-touch-startup-image" media="(device-width: 402px) and (device-height: 874px) and (-webkit-device-pixel-ratio: 3)" href="icons/splash-1206x2622.jpg">
+  <link rel="apple-touch-startup-image" media="(device-width: 393px) and (device-height: 852px) and (-webkit-device-pixel-ratio: 3)" href="icons/splash-1179x2556.jpg">
+  <link rel="apple-touch-startup-image" media="(device-width: 390px) and (device-height: 844px) and (-webkit-device-pixel-ratio: 3)" href="icons/splash-1170x2532.jpg">
+  <link rel="apple-touch-startup-image" media="(device-width: 375px) and (device-height: 812px) and (-webkit-device-pixel-ratio: 3)" href="icons/splash-1125x2436.jpg">
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+  <div class="splash" id="splash" aria-hidden="true">
+    <img src="icons/icon-512.png" alt="" class="splash-logo">
+    <div class="splash-name">ScanTax</div>
+  </div>
+
   <!-- ===== Accueil ===== -->
-  <section id="view-home" class="view active">
-    <header class="topbar">
-      <h1>ScanTax</h1>
-      <div class="topbar-right">
-        <button class="icon-btn" id="btn-search" aria-label="Rechercher">🔍</button>
-        <select id="year-select" aria-label="Année fiscale"></select>
-        <button class="icon-btn" id="btn-settings" aria-label="Exporter et réglages">⋯</button>
+  <section id="view-home" class="view tab-view active">
+    <header class="large-header">
+      <div>
+        <div class="eyebrow">Justificatifs déductibles</div>
+        <h1>ScanTax</h1>
       </div>
+      <label class="select-pill year-pill">
+        <select id="year-select" aria-label="Année fiscale"></select>
+        <span data-icon="chevronDown" data-size="14"></span>
+      </label>
     </header>
 
-    <div class="total-card">
-      <div class="total-label">Total déductible <span id="total-year"></span></div>
-      <div class="total-amount" id="total-amount">CHF 0.00</div>
-      <div class="total-sub" id="total-count">0 justificatif</div>
+    <div class="hero">
+      <div class="hero-text">
+        <div class="hero-label">Total déductible <span id="total-year"></span></div>
+        <div class="hero-amount" id="total-amount"></div>
+        <div class="hero-sub" id="total-count"></div>
+      </div>
+      <div class="hero-ring" id="hero-ring"></div>
     </div>
 
     <button class="review-banner" id="review-banner" hidden></button>
 
+    <div class="section-head"><h2>Catégories</h2></div>
     <div class="cat-grid" id="cat-grid"></div>
 
-    <h2 class="section-title">Derniers ajouts</h2>
+    <div class="section-head"><h2>Derniers ajouts</h2><button class="text-btn" id="btn-see-all">Tout voir</button></div>
     <ul class="receipt-list" id="recent-list"></ul>
     <button class="version-line" id="home-version"></button>
-    <div class="bottom-spacer"></div>
   </section>
 
   <!-- ===== Liste d'une catégorie ===== -->
   <section id="view-category" class="view">
-    <header class="topbar">
-      <button class="back-btn" data-back>‹ Retour</button>
-      <h1 id="cat-title"></h1>
-      <span></span>
+    <header class="nav-header">
+      <button class="nav-back" data-back><span data-icon="chevronLeft" data-size="22"></span>Retour</button>
+      <h1 class="nav-title" id="cat-nav-title"></h1>
+      <span class="nav-spacer"></span>
     </header>
-    <div class="total-card small" id="cat-total-card">
-      <div class="total-label">Sous-total</div>
-      <div class="total-amount" id="cat-total"></div>
-      <div class="total-sub" id="cat-count"></div>
-    </div>
+    <div class="cat-hero" id="cat-hero"></div>
     <ul class="receipt-list" id="cat-list"></ul>
-    <div class="bottom-spacer"></div>
   </section>
 
   <!-- ===== Recherche ===== -->
-  <section id="view-search" class="view">
-    <header class="topbar">
-      <button class="back-btn" data-back>‹ Retour</button>
-      <h1>Rechercher</h1>
-      <span></span>
-    </header>
-    <input id="s-query" class="search-input" type="search" placeholder="Magasin, note, montant, date…" autocomplete="off">
+  <section id="view-search" class="view tab-view">
+    <header class="large-header"><div><div class="eyebrow">Tous tes justificatifs</div><h1>Recherche</h1></div></header>
+    <div class="search-box">
+      <span data-icon="search" data-size="18"></span>
+      <input id="s-query" type="search" placeholder="Magasin, note, montant, date…" autocomplete="off" enterkeyhint="search">
+    </div>
     <div class="filter-row">
-      <select id="s-year" aria-label="Année"></select>
-      <select id="s-month" aria-label="Mois"></select>
-      <select id="s-cat" aria-label="Catégorie"></select>
+      <label class="select-pill"><select id="s-year" aria-label="Année"></select><span data-icon="chevronDown" data-size="14"></span></label>
+      <label class="select-pill"><select id="s-month" aria-label="Mois"></select><span data-icon="chevronDown" data-size="14"></span></label>
+      <label class="select-pill"><select id="s-cat" aria-label="Catégorie"></select><span data-icon="chevronDown" data-size="14"></span></label>
     </div>
-    <label class="toggle-row"><input type="checkbox" id="s-review"><span>Seulement « à vérifier »</span></label>
-    <div class="total-card small" id="s-summary-card">
-      <div class="total-label">Résultat</div>
-      <div class="total-amount" id="s-total">CHF 0.00</div>
-      <div class="total-sub" id="s-count"></div>
-    </div>
+    <label class="toggle-row plain"><input type="checkbox" id="s-review"><span>Seulement « à vérifier »</span></label>
+    <div class="result-bar"><span id="s-count"></span><strong id="s-total"></strong></div>
     <ul class="receipt-list" id="s-list"></ul>
-    <div class="bottom-spacer"></div>
+  </section>
+
+  <!-- ===== Statistiques ===== -->
+  <section id="view-stats" class="view tab-view">
+    <header class="large-header"><div><div class="eyebrow" id="stats-year"></div><h1>Statistiques</h1></div></header>
+    <div class="kpi-row" id="kpi-row"></div>
+    <div class="card chart-card">
+      <div class="card-head"><h3>Par mois</h3><span class="card-hint">Touche un mois pour voir ses tickets</span></div>
+      <div class="month-chart" id="month-chart"></div>
+      <details class="table-view">
+        <summary>Voir les chiffres</summary>
+        <table id="month-table"></table>
+      </details>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Par catégorie</h3></div>
+      <div class="cat-bars" id="cat-bars"></div>
+    </div>
+  </section>
+
+  <!-- ===== Réglages / export ===== -->
+  <section id="view-settings" class="view tab-view">
+    <header class="large-header"><div><div class="eyebrow">Export et sauvegarde</div><h1>Réglages</h1></div></header>
+
+    <div class="group-title">Pour la déclaration <span id="export-year"></span></div>
+    <div class="group">
+      <button class="row" id="btn-export-csv"><span class="row-ico" style="--cc:var(--c0)" data-icon="table"></span><span class="row-main"><span class="row-title">Tableau Excel</span><span class="row-sub">Liste et sous-totaux (CSV)</span></span><span class="row-chev" data-icon="chevronRight" data-size="18"></span></button>
+      <button class="row" id="btn-export-zip"><span class="row-ico" style="--cc:var(--c2)" data-icon="archive"></span><span class="row-main"><span class="row-title">Tableau + justificatifs</span><span class="row-sub">Photos et PDF classés par catégorie (ZIP)</span></span><span class="row-chev" data-icon="chevronRight" data-size="18"></span></button>
+    </div>
+
+    <div class="group-title">Sauvegarde</div>
+    <div class="group">
+      <button class="row" id="btn-backup"><span class="row-ico" style="--cc:var(--c6)" data-icon="download"></span><span class="row-main"><span class="row-title">Créer une sauvegarde</span><span class="row-sub">À garder dans Fichiers ou iCloud Drive</span></span><span class="row-chev" data-icon="chevronRight" data-size="18"></span></button>
+      <label class="row"><span class="row-ico" style="--cc:var(--c1)" data-icon="upload"></span><span class="row-main"><span class="row-title">Restaurer une sauvegarde</span><span class="row-sub">Ajoute les tickets manquants</span></span><span class="row-chev" data-icon="chevronRight" data-size="18"></span><input type="file" id="restore-input" accept=".zip,application/zip" hidden></label>
+    </div>
+    <p class="group-foot" id="storage-info"></p>
+
+    <div class="group-title">Personnalisation</div>
+    <div class="group">
+      <button class="row" id="btn-manage-cats"><span class="row-ico" style="--cc:var(--c4)" data-icon="layers"></span><span class="row-main"><span class="row-title">Catégories</span><span class="row-sub">Noms, icônes, couleurs et ordre</span></span><span class="row-chev" data-icon="chevronRight" data-size="18"></span></button>
+    </div>
+
+    <div class="group-title">À propos</div>
+    <div class="group">
+      <div class="row static"><span class="row-ico" style="--cc:var(--accent)" data-icon="sparkles"></span><span class="row-main"><span class="row-title" id="version-info"></span><span class="row-sub" id="version-status"></span></span></div>
+    </div>
+    <p class="group-foot">L'app se met à jour toute seule à l'ouverture. Tes justificatifs restent uniquement sur cet appareil.</p>
   </section>
 
   <!-- ===== Catégories ===== -->
   <section id="view-categories" class="view">
-    <header class="topbar">
-      <button class="back-btn" data-back>‹ Retour</button>
-      <h1>Catégories</h1>
-      <span></span>
+    <header class="nav-header">
+      <button class="nav-back" data-back><span data-icon="chevronLeft" data-size="22"></span>Retour</button>
+      <h1 class="nav-title">Catégories</h1>
+      <span class="nav-spacer"></span>
     </header>
-    <p class="muted intro">Touche l'icône ou le nom pour les modifier. Une catégorie masquée n'apparaît plus, mais ses tickets sont conservés.</p>
-    <ul class="cat-edit-list" id="cat-edit-list"></ul>
-    <div class="card">
-      <h3>Ajouter une catégorie</h3>
-      <div class="cat-add">
-        <input id="new-cat-icon" maxlength="4" placeholder="📦" aria-label="Icône">
-        <input id="new-cat-name" placeholder="Nom de la catégorie" aria-label="Nom">
-      </div>
-      <p class="muted">Idées :</p>
-      <div class="chip-row" id="cat-presets"></div>
-      <button class="secondary-btn" id="btn-add-cat">Ajouter</button>
-    </div>
-    <div class="bottom-spacer"></div>
+    <p class="intro">Touche une catégorie pour changer son nom, son icône ou sa couleur. Une catégorie masquée n'apparaît plus, mais ses tickets sont conservés.</p>
+    <ul class="group cat-edit-list" id="cat-edit-list"></ul>
+    <button class="secondary-btn" id="btn-new-cat"><span data-icon="plus" data-size="18"></span>Nouvelle catégorie</button>
   </section>
 
-  <!-- ===== Formulaire (nouveau / modification) ===== -->
+  <!-- ===== Fiche justificatif ===== -->
   <section id="view-edit" class="view">
-    <header class="topbar">
-      <button class="back-btn" id="edit-cancel">‹ Annuler</button>
-      <h1 id="edit-title">Nouveau ticket</h1>
-      <span></span>
+    <header class="nav-header floating">
+      <button class="nav-back glass" id="edit-cancel"><span data-icon="chevronLeft" data-size="22"></span><span id="edit-cancel-label">Annuler</span></button>
+      <h1 class="nav-title glass" id="edit-title">Nouveau ticket</h1>
+      <span class="nav-spacer"></span>
     </header>
 
-    <div class="photo-wrap" id="photo-wrap">
+    <div class="photo-hero" id="photo-wrap">
       <img id="edit-photo" alt="Photo du justificatif">
+      <div class="scan-line" id="scan-line" hidden></div>
       <div class="ocr-status" id="ocr-status" hidden>
         <div class="spinner"></div>
         <span id="ocr-text">Lecture du ticket…</span>
       </div>
-    </div>
-    <div class="photo-actions">
-      <button class="link-btn" id="btn-open-pdf" hidden>Ouvrir le PDF</button>
-      <button class="link-btn" id="btn-recrop">Recadrer</button>
-      <button class="link-btn" id="btn-retake">Reprendre la photo</button>
+      <div class="photo-pills">
+        <button type="button" class="pill glass" id="btn-open-pdf" hidden><span data-icon="fileText" data-size="16"></span>PDF</button>
+        <button type="button" class="pill glass" id="btn-recrop"><span data-icon="crop" data-size="16"></span>Recadrer</button>
+        <button type="button" class="pill glass" id="btn-retake"><span data-icon="retake" data-size="16"></span>Reprendre</button>
+      </div>
     </div>
 
-    <form id="edit-form" autocomplete="off">
-      <label class="field">
-        <span>Montant (CHF)</span>
-        <input id="f-amount" type="text" inputmode="decimal" placeholder="0.00" required>
-      </label>
+    <form id="edit-form" class="sheet-form" autocomplete="off">
+      <div class="amount-field">
+        <span class="amount-cur">CHF</span>
+        <input id="f-amount" type="text" inputmode="decimal" placeholder="0.00" required aria-label="Montant en CHF">
+      </div>
       <div class="suggest" id="amount-suggest"></div>
       <p class="warn" id="currency-warn" hidden></p>
-      <label class="field">
-        <span>Date</span>
-        <input id="f-date" type="date" required>
-      </label>
+
+      <div class="group form-group">
+        <label class="form-row"><span class="form-ico" data-icon="calendar" data-size="18"></span><span class="form-label">Date</span><input id="f-date" type="date" required></label>
+        <label class="form-row"><span class="form-ico" data-icon="store" data-size="18"></span><span class="form-label">Commerçant</span><input id="f-merchant" type="text" placeholder="ex. Migrolino"></label>
+        <label class="form-row"><span class="form-ico" data-icon="pencil" data-size="18"></span><span class="form-label">Note</span><input id="f-note" type="text" placeholder="ex. trajet client"></label>
+      </div>
       <div class="suggest" id="date-suggest"></div>
       <p class="warn" id="date-warn" hidden></p>
 
-      <div class="field">
-        <span>Catégorie</span>
-        <div class="chip-row" id="f-cat"></div>
+      <div class="form-section-title">Catégorie</div>
+      <div class="chip-row" id="f-cat"></div>
+
+      <div class="group form-group">
+        <label class="toggle-row review-toggle">
+          <span class="form-ico" data-icon="alert" data-size="18"></span>
+          <span class="toggle-text">À revérifier plus tard</span>
+          <input type="checkbox" id="f-review">
+        </label>
       </div>
-
-      <label class="field">
-        <span>Commerçant</span>
-        <input id="f-merchant" type="text" placeholder="ex. Migrolino, Coop Pronto…">
-      </label>
-      <label class="field">
-        <span>Note</span>
-        <input id="f-note" type="text" placeholder="ex. trajet Genève–Lausanne, client X">
-      </label>
-
-      <label class="toggle-row review-toggle">
-        <input type="checkbox" id="f-review">
-        <span>À revérifier plus tard</span>
-      </label>
 
       <details class="ocr-details" id="ocr-details" hidden>
         <summary>Texte lu sur le ticket</summary>
@@ -165,54 +203,44 @@
       <button type="submit" class="primary-btn">Enregistrer</button>
       <button type="button" class="danger-btn" id="btn-delete" hidden>Supprimer ce justificatif</button>
     </form>
-    <div class="bottom-spacer"></div>
   </section>
 
-  <!-- ===== Export / réglages ===== -->
-  <section id="view-settings" class="view">
-    <header class="topbar">
-      <button class="back-btn" data-back>‹ Retour</button>
-      <h1>Export</h1>
-      <span></span>
-    </header>
-    <div class="settings">
-      <div class="card">
-        <h3>Pour la déclaration</h3>
-        <p>Récapitulatif de l'année sélectionnée avec les sous-totaux par catégorie.</p>
-        <button class="secondary-btn" id="btn-export-csv">Tableau Excel (CSV)</button>
-        <button class="secondary-btn" id="btn-export-zip">Tableau + toutes les photos (ZIP)</button>
-      </div>
-      <div class="card">
-        <h3>Sauvegarde</h3>
-        <p>Tout est stocké uniquement sur ce téléphone. Fais une sauvegarde de temps en temps (dans Fichiers / iCloud Drive).</p>
-        <button class="secondary-btn" id="btn-backup">Créer une sauvegarde complète</button>
-        <label class="secondary-btn file-label">
-          Restaurer une sauvegarde
-          <input type="file" id="restore-input" accept=".zip,application/zip" hidden>
-        </label>
-        <p class="muted" id="storage-info"></p>
-      </div>
-      <div class="card">
-        <h3>Catégories</h3>
-        <p>Renomme, ajoute ou masque des catégories.</p>
-        <button class="secondary-btn" id="btn-manage-cats">Gérer les catégories</button>
-      </div>
-      <div class="card">
-        <h3>Version de l'app</h3>
-        <p id="version-info"></p>
-        <p class="muted" id="version-status">Vérification…</p>
-        <p class="muted">L'app se met à jour toute seule à l'ouverture.</p>
-      </div>
-    </div>
-  </section>
+  <!-- Barre d'onglets -->
+  <nav class="tabbar" id="tabbar">
+    <button class="tab active" data-tab="home"><span data-icon="home" data-size="23"></span><span>Accueil</span></button>
+    <button class="tab" data-tab="search"><span data-icon="search" data-size="23"></span><span>Recherche</span></button>
+    <button class="tab-scan" id="btn-scan" aria-label="Scanner ou importer"><span data-icon="scan" data-size="27"></span></button>
+    <button class="tab" data-tab="stats"><span data-icon="chart" data-size="23"></span><span>Stats</span></button>
+    <button class="tab" data-tab="settings"><span data-icon="settings" data-size="23"></span><span>Réglages</span></button>
+  </nav>
 
-  <!-- Bouton scanner -->
-  <div class="fab-bar" id="fab-bar">
-    <label class="fab" for="camera-input">
-      <span class="fab-icon">📷</span> Scanner un ticket
-    </label>
-    <label class="fab-secondary" for="library-input" aria-label="Importer une photo, une capture ou un PDF">📄</label>
+  <!-- Feuille : scanner / importer -->
+  <div class="sheet-backdrop" id="sheet-backdrop" hidden></div>
+  <div class="sheet" id="scan-sheet" hidden>
+    <div class="sheet-handle"></div>
+    <label class="sheet-option" for="camera-input"><span class="row-ico big" style="--cc:var(--accent)" data-icon="camera" data-size="24"></span><span class="row-main"><span class="row-title">Scanner un ticket</span><span class="row-sub">Prendre une photo</span></span></label>
+    <label class="sheet-option" for="library-input"><span class="row-ico big" style="--cc:var(--c0)" data-icon="fileUp" data-size="24"></span><span class="row-main"><span class="row-title">Importer</span><span class="row-sub">Photos, captures ou PDF · plusieurs à la fois</span></span></label>
+    <button class="sheet-cancel" data-close-sheet>Annuler</button>
   </div>
+
+  <!-- Feuille : modifier une catégorie -->
+  <div class="sheet cat-sheet" id="cat-sheet" hidden>
+    <div class="sheet-handle"></div>
+    <div class="cat-sheet-head">
+      <span class="cat-tile big" id="cs-preview"></span>
+      <input id="cs-name" placeholder="Nom de la catégorie" aria-label="Nom de la catégorie">
+    </div>
+    <div class="chip-row small" id="cs-presets"></div>
+    <div class="form-section-title">Couleur</div>
+    <div class="swatches" id="cs-colors"></div>
+    <div class="form-section-title">Icône</div>
+    <div class="icon-grid" id="cs-icons"></div>
+    <div class="sheet-actions">
+      <button class="secondary-btn" data-close-sheet>Annuler</button>
+      <button class="primary-btn" id="cs-save">Enregistrer</button>
+    </div>
+  </div>
+
   <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
   <input type="file" id="library-input" accept="image/*,application/pdf,.pdf" multiple hidden>
 
@@ -227,21 +255,19 @@
     </div>
   </div>
 
-  <!-- Mise à jour (si l'installation automatique n'a pas pu se faire) -->
   <div class="update-banner" id="update-banner" hidden>
     <span>Nouvelle version disponible</span>
     <button id="btn-update-now">Mettre à jour</button>
   </div>
 
-  <div class="drop-overlay" id="drop-overlay" hidden>Dépose tes tickets et factures ici</div>
-
-  <!-- Visionneuse photo -->
+  <div class="drop-overlay" id="drop-overlay" hidden><span data-icon="fileUp" data-size="40"></span>Dépose tes tickets et factures ici</div>
   <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt=""></div>
-
+  <div class="chart-tip" id="chart-tip" hidden></div>
   <div class="toast" id="toast" hidden></div>
 
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+  <script src="icons.js" defer></script>
   <script src="ocr.js" defer></script>
   <script src="app.js" defer></script>
 </body>
