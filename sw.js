@@ -1,9 +1,10 @@
 // Service worker : l'app fonctionne hors ligne après la 1re ouverture.
-const VERSION = 'scantax-v3';
+const VERSION = 'scantax-2026-12-14.2';
 const APP_FILES = [
   './', 'index.html', 'styles.css', 'app.js', 'ocr.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
+// version.json n'est jamais mis en cache : il sert à détecter les mises à jour
 
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(VERSION).then(c => c.addAll(APP_FILES)).then(() => self.skipWaiting()));
@@ -38,8 +39,9 @@ self.addEventListener('fetch', e => {
 
   // Fichiers de l'app : réseau d'abord (pour recevoir les mises à jour), cache si hors ligne
   if (url.origin === self.location.origin) {
+    if (url.pathname.endsWith('/version.json')) return;
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' }) // toujours vérifier auprès du serveur s'il y a du nouveau
         .then(res => {
           if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put(req, copy)); }
           return res;

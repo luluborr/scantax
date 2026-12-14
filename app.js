@@ -13,6 +13,9 @@ const CATEGORIES = [
 ];
 const CAT = Object.fromEntries(CATEGORIES.map(c => [c.id, c]));
 const TARGET_YEAR = 2027;
+// À changer à chaque publication (et dans version.json + sw.js)
+const APP_VERSION = '2026-12-14.2';
+const versionLabel = v => { const [d, n] = v.split('.'); return `${fmtDate(d)}${n && n !== '1' ? ' (n° ' + n + ')' : ''}`; };
 
 /* ---------------- Utilitaires ---------------- */
 
@@ -204,10 +207,40 @@ async function renderSettings() {
   $('#storage-info').textContent = info;
 }
 
+/* ---------------- Version / mises à jour ---------------- */
+
+async function checkVersion() {
+  const status = $('#version-status'), btn = $('#btn-update');
+  $('#version-info').textContent = `Version du ${versionLabel(APP_VERSION)}`;
+  status.textContent = 'Vérification…';
+  btn.hidden = true;
+  try {
+    const r = await fetch('version.json?t=' + Date.now(), { cache: 'no-store' });
+    const { version } = await r.json();
+    if (version === APP_VERSION) status.textContent = '✓ C\'est la dernière version.';
+    else if (version > APP_VERSION) {
+      status.textContent = `Nouvelle version disponible : ${versionLabel(version)}.`;
+      btn.hidden = false;
+    } else status.textContent = '✓ À jour.';
+  } catch {
+    status.textContent = 'Hors ligne : impossible de vérifier les mises à jour.';
+  }
+}
+
+$('#btn-update').addEventListener('click', async () => {
+  toast('Mise à jour…');
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) await reg.update();
+  } catch {}
+  setTimeout(() => location.reload(), 600);
+});
+$('#home-version').addEventListener('click', () => show('settings'));
+
 function render() {
   if (state.view === 'home') renderHome();
   else if (state.view === 'category') renderCategory();
-  else if (state.view === 'settings') renderSettings();
+  else if (state.view === 'settings') { renderSettings(); checkVersion(); }
 }
 
 /* ---------------- Interactions accueil / listes ---------------- */
@@ -689,6 +722,7 @@ $('#restore-input').addEventListener('change', async e => {
   const saved = +localStorage.getItem('scantax-year');
   state.year = saved || Math.max(TARGET_YEAR, new Date().getFullYear());
   await reload();
+  $('#home-version').textContent = `Version du ${versionLabel(APP_VERSION)}`;
   show('home', false);
 
   if (navigator.storage?.persist) navigator.storage.persist().catch(() => {});

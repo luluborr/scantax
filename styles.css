@@ -231,3 +231,9 @@ body { padding-top: var(--safe-top); }
   white-space: pre-wrap; word-break: break-word; background: var(--card); border-radius: 12px;
   padding: 10px 12px; font-size: 12px; max-height: 260px; overflow: auto; color: var(--text);
 }
+
+/* ---------- Version ---------- */
+.version-line {
+  display: block; margin: 18px auto 0; background: none; border: 0;
+  color: var(--muted); font: inherit; font-size: 12px; cursor: pointer;
+}
