@@ -20,6 +20,7 @@
     <header class="topbar">
       <h1>ScanTax</h1>
       <div class="topbar-right">
+        <button class="icon-btn" id="btn-search" aria-label="Rechercher">🔍</button>
         <select id="year-select" aria-label="Année fiscale"></select>
         <button class="icon-btn" id="btn-settings" aria-label="Exporter et réglages">⋯</button>
       </div>
@@ -30,6 +31,8 @@
       <div class="total-amount" id="total-amount">CHF 0.00</div>
       <div class="total-sub" id="total-count">0 justificatif</div>
     </div>
+
+    <button class="review-banner" id="review-banner" hidden></button>
 
     <div class="cat-grid" id="cat-grid"></div>
 
@@ -55,6 +58,51 @@
     <div class="bottom-spacer"></div>
   </section>
 
+  <!-- ===== Recherche ===== -->
+  <section id="view-search" class="view">
+    <header class="topbar">
+      <button class="back-btn" data-back>‹ Retour</button>
+      <h1>Rechercher</h1>
+      <span></span>
+    </header>
+    <input id="s-query" class="search-input" type="search" placeholder="Magasin, note, montant, date…" autocomplete="off">
+    <div class="filter-row">
+      <select id="s-year" aria-label="Année"></select>
+      <select id="s-month" aria-label="Mois"></select>
+      <select id="s-cat" aria-label="Catégorie"></select>
+    </div>
+    <label class="toggle-row"><input type="checkbox" id="s-review"><span>Seulement « à vérifier »</span></label>
+    <div class="total-card small" id="s-summary-card">
+      <div class="total-label">Résultat</div>
+      <div class="total-amount" id="s-total">CHF 0.00</div>
+      <div class="total-sub" id="s-count"></div>
+    </div>
+    <ul class="receipt-list" id="s-list"></ul>
+    <div class="bottom-spacer"></div>
+  </section>
+
+  <!-- ===== Catégories ===== -->
+  <section id="view-categories" class="view">
+    <header class="topbar">
+      <button class="back-btn" data-back>‹ Retour</button>
+      <h1>Catégories</h1>
+      <span></span>
+    </header>
+    <p class="muted intro">Touche l'icône ou le nom pour les modifier. Une catégorie masquée n'apparaît plus, mais ses tickets sont conservés.</p>
+    <ul class="cat-edit-list" id="cat-edit-list"></ul>
+    <div class="card">
+      <h3>Ajouter une catégorie</h3>
+      <div class="cat-add">
+        <input id="new-cat-icon" maxlength="4" placeholder="📦" aria-label="Icône">
+        <input id="new-cat-name" placeholder="Nom de la catégorie" aria-label="Nom">
+      </div>
+      <p class="muted">Idées :</p>
+      <div class="chip-row" id="cat-presets"></div>
+      <button class="secondary-btn" id="btn-add-cat">Ajouter</button>
+    </div>
+    <div class="bottom-spacer"></div>
+  </section>
+
   <!-- ===== Formulaire (nouveau / modification) ===== -->
   <section id="view-edit" class="view">
     <header class="topbar">
@@ -70,8 +118,11 @@
         <span id="ocr-text">Lecture du ticket…</span>
       </div>
     </div>
-    <button class="link-btn" id="btn-open-pdf" hidden>Ouvrir le PDF original</button>
-    <button class="link-btn" id="btn-retake">Reprendre la photo</button>
+    <div class="photo-actions">
+      <button class="link-btn" id="btn-open-pdf" hidden>Ouvrir le PDF</button>
+      <button class="link-btn" id="btn-recrop">Recadrer</button>
+      <button class="link-btn" id="btn-retake">Reprendre la photo</button>
+    </div>
 
     <form id="edit-form" autocomplete="off">
       <label class="field">
@@ -99,6 +150,11 @@
       <label class="field">
         <span>Note</span>
         <input id="f-note" type="text" placeholder="ex. trajet Genève–Lausanne, client X">
+      </label>
+
+      <label class="toggle-row review-toggle">
+        <input type="checkbox" id="f-review">
+        <span>À revérifier plus tard</span>
       </label>
 
       <details class="ocr-details" id="ocr-details" hidden>
@@ -137,10 +193,15 @@
         <p class="muted" id="storage-info"></p>
       </div>
       <div class="card">
+        <h3>Catégories</h3>
+        <p>Renomme, ajoute ou masque des catégories.</p>
+        <button class="secondary-btn" id="btn-manage-cats">Gérer les catégories</button>
+      </div>
+      <div class="card">
         <h3>Version de l'app</h3>
         <p id="version-info"></p>
         <p class="muted" id="version-status">Vérification…</p>
-        <button class="secondary-btn" id="btn-update" hidden>Installer la nouvelle version</button>
+        <p class="muted">L'app se met à jour toute seule à l'ouverture.</p>
       </div>
     </div>
   </section>
@@ -153,7 +214,26 @@
     <label class="fab-secondary" for="library-input" aria-label="Importer une photo, une capture ou un PDF">📄</label>
   </div>
   <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
-  <input type="file" id="library-input" accept="image/*,application/pdf,.pdf" hidden>
+  <input type="file" id="library-input" accept="image/*,application/pdf,.pdf" multiple hidden>
+
+  <!-- Recadrage -->
+  <div class="crop" id="crop" hidden>
+    <div class="crop-top" id="crop-title">Ajuste les coins du ticket</div>
+    <div class="crop-stage" id="crop-stage"><canvas id="crop-canvas"></canvas></div>
+    <div class="crop-actions">
+      <button class="crop-btn" id="crop-cancel">Annuler</button>
+      <button class="crop-btn" id="crop-full">Toute la photo</button>
+      <button class="crop-btn primary" id="crop-ok">Valider</button>
+    </div>
+  </div>
+
+  <!-- Mise à jour (si l'installation automatique n'a pas pu se faire) -->
+  <div class="update-banner" id="update-banner" hidden>
+    <span>Nouvelle version disponible</span>
+    <button id="btn-update-now">Mettre à jour</button>
+  </div>
+
+  <div class="drop-overlay" id="drop-overlay" hidden>Dépose tes tickets et factures ici</div>
 
   <!-- Visionneuse photo -->
   <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt=""></div>

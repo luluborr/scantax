@@ -466,13 +466,17 @@ const OCR = (() => {
   }
 
   // raw = nom lu par l'OCR, merchant = nom corrigé, category = catégorie choisie
-  function learn(raw, merchant, category) {
+  // Mots trop courants pour servir d'alias (présents sur beaucoup de factures)
+  const ALIAS_STOP = /^(facture|facturation|confirmation|quittung|rechnung|ticket|recu|kassenbon|beleg|total|somme|summe|merci|bienvenue|willkommen|date|datum|commande|bestellung|client|kunde|caisse|kasse)/;
+
+  // aliasOk : seulement si l'utilisateur a corrigé le nom proposé par la lecture
+  function learn(raw, merchant, category, aliasOk = false) {
     const L = loadLearn();
     const nm = norm(merchant);
     if (nm.length >= 3) {
       L.cats[nm] = { name: merchant, cat: category };
       const nr = norm(raw);
-      if (nr.length >= 4 && nr !== nm) L.aliases[nr] = merchant;
+      if (aliasOk && nr.length >= 5 && nr !== nm && !ALIAS_STOP.test(nr)) L.aliases[nr] = merchant;
     }
     localStorage.setItem(LEARN_KEY, JSON.stringify(L));
   }
@@ -587,5 +591,5 @@ const OCR = (() => {
     return merge(r1, r2);
   }
 
-  return { read, analyse, learn, learnedCategory, prepare, norm };
+  return { read, analyse, learn, learnedCategory, prepare, norm, findReceiptBox, exportLearn: loadLearn, importLearn: L => localStorage.setItem(LEARN_KEY, JSON.stringify(L)) };
 })();
