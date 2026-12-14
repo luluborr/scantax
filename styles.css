@@ -215,3 +215,19 @@ body { padding-top: var(--safe-top); }
   font-size: 15px; z-index: 60; max-width: 90vw; text-align: center;
 }
 .toast[hidden] { display: none; }
+
+/* ---------- Suggestions OCR ---------- */
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: -6px 0 10px; font-size: 13px; color: var(--muted); }
+.suggest:empty { display: none; }
+.suggest > span { margin-right: 2px; }
+.suggest-chip {
+  border: 1px dashed var(--accent); background: none; color: var(--accent);
+  border-radius: 999px; padding: 5px 11px; font: inherit; font-size: 14px; font-variant-numeric: tabular-nums; cursor: pointer;
+}
+.ocr-details { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+.ocr-details[hidden] { display: none; }
+.ocr-details summary { cursor: pointer; padding: 6px 0; }
+.ocr-details pre {
+  white-space: pre-wrap; word-break: break-word; background: var(--card); border-radius: 12px;
+  padding: 10px 12px; font-size: 12px; max-height: 260px; overflow: auto; color: var(--text);
+}

@@ -248,127 +248,14 @@ function loadImage(blob) {
 }
 
 function drawScaled(img, maxSide) {
-  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const scale = Math.min(1, maxSide / Math.max(img.naturalWidth || img.width, img.naturalHeight || img.height));
   const c = document.createElement('canvas');
-  c.width = Math.round(img.naturalWidth * scale);
-  c.height = Math.round(img.naturalHeight * scale);
+  c.width = Math.round((img.naturalWidth || img.width) * scale);
+  c.height = Math.round((img.naturalHeight || img.height) * scale);
   c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
   return c;
 }
 const canvasBlob = (c, q) => new Promise(res => c.toBlob(res, 'image/jpeg', q));
-
-/* ---------------- OCR (sur l'appareil, Tesseract.js) ---------------- */
-
-let ocrWorkerPromise = null;
-function getOcrWorker(onProgress) {
-  if (!window.Tesseract) return Promise.reject(new Error('OCR indisponible (hors ligne ?)'));
-  if (!ocrWorkerPromise) {
-    ocrWorkerPromise = Tesseract.createWorker(['fra', 'deu'], 1, {
-      logger: m => onProgress && onProgress(m),
-    }).catch(err => { ocrWorkerPromise = null; throw err; });
-  }
-  return ocrWorkerPromise;
-}
-
-function ocrCanvas(img) {
-  // Niveaux de gris + contraste léger pour aider la lecture des tickets thermiques
-  const c = drawScaled(img, 2000);
-  const ctx = c.getContext('2d');
-  const d = ctx.getImageData(0, 0, c.width, c.height);
-  const p = d.data;
-  for (let i = 0; i < p.length; i += 4) {
-    let g = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-    g = Math.max(0, Math.min(255, (g - 128) * 1.35 + 128));
-    p[i] = p[i + 1] = p[i + 2] = g;
-  }
-  ctx.putImageData(d, 0, 0);
-  return c;
-}
-
-const AMOUNT_RE = /(?<![\d.,])(\d{1,3}(?:['’ ]\d{3})+|\d{1,6})[.,](\d{2})(?![\d])/g;
-
-function amountsIn(line) {
-  const out = [];
-  let m;
-  AMOUNT_RE.lastIndex = 0;
-  while ((m = AMOUNT_RE.exec(line))) {
-    const v = parseInt(m[1].replace(/['’ ]/g, ''), 10) * 100 + parseInt(m[2], 10);
-    if (v > 0 && v < 5000000) out.push(v);
-  }
-  return out;
-}
-
-function analyseText(text) {
-  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const low = lines.map(l => l.toLowerCase());
-
-  // --- Montant total ---
-  const KEY = /(total|totaal|à payer|a payer|montant|net à payer|summe|betrag|zu zahlen|gesamt|endbetrag|zahlbetrag|totale)/;
-  const NEG = /(tva|mwst|t\.v\.a|ust|vat|rendu|retour|rückgeld|ruckgeld|change|rabais|remise|ristourne|points|cumulus|supercard|taux|satz)/;
-  const SUB = /(sous[- ]?total|zwischen|subtotal)/;
-  let best = null;
-  lines.forEach((line, i) => {
-    let amts = amountsIn(line);
-    let score = 0;
-    if (KEY.test(low[i])) {
-      score += 10;
-      if (!amts.length && lines[i + 1]) amts = amountsIn(lines[i + 1]); // montant sur la ligne suivante
-    }
-    if (!amts.length) return;
-    if (SUB.test(low[i])) score -= 4;
-    if (NEG.test(low[i])) score -= 9;
-    if (/chf|fr\.|sfr/.test(low[i])) score += 2;
-    const v = Math.max(...amts);
-    if (!best || score > best.score || (score === best.score && v > best.v)) best = { score, v };
-  });
-  let amount = best && best.score >= 0 ? best.v : null;
-  if (amount == null) {
-    const all = lines.filter((_, i) => !NEG.test(low[i])).flatMap(amountsIn).filter(v => v < 1000000);
-    if (all.length) amount = Math.max(...all);
-  }
-
-  // --- Date ---
-  let date = null;
-  const DATE_RE = /(\d{1,2})\s?[.\/-]\s?(\d{1,2})\s?[.\/-]\s?(\d{4}|\d{2})(?!\d)/g;
-  const candidates = [];
-  for (const line of lines) {
-    let m;
-    DATE_RE.lastIndex = 0;
-    while ((m = DATE_RE.exec(line))) {
-      const d = +m[1], mo = +m[2];
-      let y = +m[3];
-      if (y < 100) y += 2000;
-      if (d >= 1 && d <= 31 && mo >= 1 && mo <= 12 && y >= 2015 && y <= 2040) {
-        candidates.push(`${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`);
-      }
-    }
-  }
-  if (candidates.length) date = candidates[0];
-
-  // --- Commerçant : première ligne « textuelle » ---
-  let merchant = '';
-  for (const l of lines.slice(0, 6)) {
-    const letters = (l.match(/[a-zà-ÿ]/gi) || []).length;
-    if (letters >= 3 && letters / l.length > 0.5 && !/quittung|ticket|reçu|facture|rechnung|kasse|caisse/i.test(l)) {
-      merchant = l.replace(/[^\p{L}\p{N}&'’ .\-]/gu, '').replace(/\s{2,}/g, ' ').trim().slice(0, 40);
-      break;
-    }
-  }
-
-  // --- Catégorie suggérée ---
-  const blob = low.join(' ');
-  const RULES = [
-    ['deplacement', /(benzin|essence|diesel|bleifrei|sans plomb|carburant|tankstelle|station[- ]service|shell|avia|tamoil|migrol|agrola|socar|eni |esso|bp |ruedi rüssel|parking|parkhaus|péage|vignette|sbb|cff|ffs|billet de train|uber|taxi|mobility|car ?wash|lavage)/],
-    ['formation', /(formation|cours|kurs|seminar|séminaire|école|ecole|schule|weiterbildung|udemy|coursera|librairie|buchhandlung|payot|orell|ex libris|workshop|atelier|certificat|diplôme)/],
-    ['sponsor',   /(sponsor|événement|evenement|event|inscription|anmeldung|startgeld|dossard|billet|ticketcorner|starticket|eventfrog|festival|tournoi|turnier|stand)/],
-    ['habits',    /(h&m|zara|c&a|manor|globus|vögele|ochsner|intersport|decathlon|snipes|chaussure|schuh|vêtement|bekleidung|textile|uniqlo|mango|pull ?& ?bear|bershka)/],
-    ['repas',     /(restaurant|resto|café|cafe|bistro|brasserie|pizzeria|pizza|trattoria|boulangerie|bäckerei|confiserie|mcdonald|burger|kebab|sushi|take ?away|migros|coop|denner|aldi|lidl|spar|volg|manor food|starbucks|tibits|boucherie|traiteur|menu|plat du jour|tagesteller|getränk|boisson)/],
-  ];
-  let category = null;
-  for (const [id, re] of RULES) if (re.test(blob)) { category = id; break; }
-
-  return { amount, date, merchant, category };
-}
 
 /* ---------------- Éditeur ---------------- */
 
@@ -416,14 +303,72 @@ function openEditor(rec, isNew) {
   setPhoto(rec.photo);
   $('#btn-delete').hidden = isNew;
   $('#ocr-status').hidden = true;
+  clearOcrUi();
+  updatePdfLink();
   checkDateWarn();
   if (state.view !== 'edit') show('edit');
 }
 
+/* ----- PDF (factures) : pdf.js chargé seulement si besoin ----- */
+let pdfjsPromise = null;
+function loadPdfJs() {
+  if (!pdfjsPromise) {
+    pdfjsPromise = new Promise((resolve, reject) => {
+      const base = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/legacy/build/';
+      const sc = document.createElement('script');
+      sc.src = base + 'pdf.min.js';
+      sc.onload = () => { pdfjsLib.GlobalWorkerOptions.workerSrc = base + 'pdf.worker.min.js'; resolve(pdfjsLib); };
+      sc.onerror = () => { pdfjsPromise = null; reject(new Error('pdf.js indisponible (hors ligne ?)')); };
+      document.head.appendChild(sc);
+    });
+  }
+  return pdfjsPromise;
+}
+
+// Reconstitue les lignes du PDF à partir de la position des mots
+async function pdfText(pdf, maxPages = 3) {
+  const lines = [];
+  for (let p = 1; p <= Math.min(pdf.numPages, maxPages); p++) {
+    const page = await pdf.getPage(p);
+    const tc = await page.getTextContent();
+    const rows = [];
+    for (const it of tc.items) {
+      if (!it.str || !it.str.trim()) continue;
+      const x = it.transform[4], y = it.transform[5];
+      let row = rows.find(r => Math.abs(r.y - y) < 3);
+      if (!row) rows.push(row = { y, items: [] });
+      row.items.push({ x, s: it.str });
+    }
+    rows.sort((a, b) => b.y - a.y);
+    for (const r of rows) lines.push(r.items.sort((a, b) => a.x - b.x).map(i => i.s.trim()).join('  '));
+  }
+  return lines.join('\n');
+}
+
+const isPdf = f => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || '');
+
 async function handleFile(file) {
   if (!file) return;
   try {
-    const img = await loadImage(file);
+    let img, pdfBlob = null, pdfTextContent = '';
+    if (isPdf(file)) {
+      toast('Ouverture du PDF…');
+      const pdfjs = await loadPdfJs();
+      const pdf = await pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise;
+      const page = await pdf.getPage(1);
+      const vp0 = page.getViewport({ scale: 1 });
+      const vp = page.getViewport({ scale: Math.min(3, 1600 / vp0.width) });
+      const c = document.createElement('canvas');
+      c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+      img = c;
+      pdfBlob = new Blob([await file.arrayBuffer()], { type: 'application/pdf' });
+      pdfTextContent = await pdfText(pdf);
+    } else {
+      img = await loadImage(file);
+    }
     const photo = await canvasBlob(drawScaled(img, 1800), 0.78);
     const thumb = await canvasBlob(drawScaled(img, 160), 0.7);
 
@@ -431,6 +376,7 @@ async function handleFile(file) {
       // « Reprendre la photo » : on garde les champs saisis
       state.editing.photo = photo;
       state.editing.thumb = thumb;
+      state.editing.pdf = pdfBlob;
       setPhoto(photo);
     } else {
       const defaultDate = String(state.year) === todayISO().slice(0, 4) ? todayISO() : '';
@@ -438,14 +384,92 @@ async function handleFile(file) {
         id: uid(), createdAt: new Date().toISOString(),
         amount: null, date: defaultDate,
         category: state.view === 'category' ? state.category : null,
-        merchant: '', note: '', photo, thumb,
+        merchant: '', note: '', photo, thumb, pdf: pdfBlob,
       }, true);
     }
-    runOcr(img);
+    updatePdfLink();
+
+    // PDF avec du texte : lecture directe, exacte et instantanée
+    if (pdfTextContent.replace(/\s/g, '').length > 30) {
+      const run = ++state.ocrRun;
+      clearOcrUi();
+      applyResult(OCR.analyse(pdfTextContent), run);
+    } else {
+      runOcr(img);
+    }
   } catch (err) {
     console.error(err);
-    toast("Impossible de lire cette photo.");
+    toast(isPdf(file) ? 'Impossible de lire ce PDF.' : 'Impossible de lire cette photo.');
   }
+}
+
+function updatePdfLink() {
+  const btn = $('#btn-open-pdf');
+  btn.hidden = !state.editing?.pdf;
+}
+$('#btn-open-pdf').addEventListener('click', () => {
+  const pdf = state.editing?.pdf;
+  if (!pdf) return;
+  const url = URL.createObjectURL(pdf);
+  window.open(url, '_blank');
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+});
+
+function renderSuggest(el, values, current, fmt, onPick) {
+  const vals = values.filter(v => String(v) !== current && fmt(v) !== current).slice(0, 4);
+  el.innerHTML = vals.length
+    ? '<span>Autres valeurs lues :</span>' + vals.map(v => `<button type="button" class="suggest-chip" data-v="${esc(v)}">${esc(fmt(v))}</button>`).join('')
+    : '';
+  el.onclick = e => {
+    const b = e.target.closest('[data-v]');
+    if (!b) return;
+    onPick(b.dataset.v);
+    el.innerHTML = '';
+  };
+}
+
+function clearOcrUi() {
+  $('#amount-suggest').innerHTML = '';
+  $('#date-suggest').innerHTML = '';
+  $('#ocr-raw').textContent = '';
+  $('#ocr-details').hidden = true;
+  $('#currency-warn').hidden = true;
+}
+
+function applyResult(res, run) {
+  if (!res || run !== state.ocrRun || state.view !== 'edit') return;
+  const status = $('#ocr-status');
+  console.log('[OCR]', res);
+  state.editing._rawMerchant = res.rawMerchant || res.merchant;
+
+  let found = 0;
+  const amountEl = $('#f-amount'), dateEl = $('#f-date'), merchEl = $('#f-merchant');
+  if (res.amount && !amountEl.value) { amountEl.value = plain(res.amount); amountEl.classList.add('guessed'); found++; }
+  if (res.date && !dateEl.classList.contains('touched')) { dateEl.value = res.date; dateEl.classList.add('guessed'); found++; }
+  if (res.merchant && !merchEl.value) { merchEl.value = res.merchant; merchEl.classList.add('guessed'); }
+  if (res.category && !state.editing.category) { state.editing.category = res.category; renderChips(res.category); }
+
+  renderSuggest($('#amount-suggest'), res.amounts, amountEl.value, v => plain(+v), v => {
+    amountEl.value = plain(+v); amountEl.classList.remove('guessed');
+  });
+  renderSuggest($('#date-suggest'), res.dates, dateEl.value, v => (v.includes('-') ? fmtDate(v) : v), v => {
+    dateEl.value = v; dateEl.classList.remove('guessed'); dateEl.classList.add('touched'); checkDateWarn();
+  });
+  $('#ocr-raw').textContent = res.text || '(aucun texte lu)';
+  $('#ocr-details').hidden = false;
+
+  // Devise étrangère : il faut le montant en CHF (celui du relevé bancaire)
+  const cw = $('#currency-warn');
+  if (res.currency && res.currency !== 'CHF') {
+    cw.textContent = `⚠︎ Montant en ${res.currency} sur le justificatif : remplace-le par le montant débité en CHF (relevé bancaire).`;
+    cw.hidden = false;
+    const noteEl = $('#f-note');
+    if (!noteEl.value && res.amount) noteEl.value = `Montant original ${plain(res.amount)} ${res.currency}`;
+  }
+
+  checkDateWarn();
+  status.hidden = true;
+  toast(found ? 'Vérifie les champs surlignés' : 'Montant non trouvé, saisis-le à la main');
 }
 
 async function runOcr(img) {
@@ -454,26 +478,16 @@ async function runOcr(img) {
   const label = $('#ocr-text');
   status.hidden = false;
   label.textContent = 'Lecture du ticket…';
+  clearOcrUi();
+  let pass = 1;
   try {
-    const worker = await getOcrWorker(m => {
+    const res = await OCR.read(img, m => {
       if (run !== state.ocrRun) return;
-      if (m.status === 'recognizing text') label.textContent = `Lecture du ticket… ${Math.round(m.progress * 100)} %`;
+      if (m.status === 'pass') { pass = m.pass; label.textContent = pass === 1 ? 'Lecture du ticket…' : '2ᵉ lecture pour plus de précision…'; }
+      else if (m.status === 'recognizing text') label.textContent = `${pass === 1 ? 'Lecture du ticket' : '2ᵉ lecture'}… ${Math.round(m.progress * 100)} %`;
       else if (/load|initializ/i.test(m.status)) label.textContent = 'Préparation de la lecture (1ʳᵉ fois seulement)…';
-    });
-    const { data } = await worker.recognize(ocrCanvas(img));
-    if (run !== state.ocrRun || state.view !== 'edit') return;
-    const res = analyseText(data.text || '');
-    console.log('[OCR]', data.text, res);
-    let found = 0;
-    if (res.amount && !$('#f-amount').value) { $('#f-amount').value = plain(res.amount); $('#f-amount').classList.add('guessed'); found++; }
-    if (res.date && (!$('#f-date').value || state.editing._isNew)) {
-      if (!$('#f-date').classList.contains('touched')) { $('#f-date').value = res.date; $('#f-date').classList.add('guessed'); found++; }
-    }
-    if (res.merchant && !$('#f-merchant').value) { $('#f-merchant').value = res.merchant; $('#f-merchant').classList.add('guessed'); }
-    if (res.category && !state.editing.category) { state.editing.category = res.category; renderChips(res.category); }
-    checkDateWarn();
-    status.hidden = true;
-    toast(found ? 'Vérifie les champs surlignés' : 'Montant non trouvé, saisis-le à la main');
+    }, () => run !== state.ocrRun);
+    applyResult(res, run);
   } catch (err) {
     console.warn(err);
     if (run === state.ocrRun) {
@@ -483,6 +497,10 @@ async function runOcr(img) {
   }
 }
 $('#f-date').addEventListener('input', e => e.target.classList.add('touched'));
+$('#f-merchant').addEventListener('change', e => {
+  const cat = OCR.learnedCategory(e.target.value.trim());
+  if (cat && state.editing && state.editing.category !== cat) { state.editing.category = cat; renderChips(cat); }
+});
 
 $('#camera-input').addEventListener('change', e => { handleFile(e.target.files[0]); e.target.value = ''; });
 $('#library-input').addEventListener('change', e => { handleFile(e.target.files[0]); e.target.value = ''; });
@@ -504,10 +522,11 @@ $('#edit-form').addEventListener('submit', async e => {
     amount, date, category: rec.category,
     merchant: $('#f-merchant').value.trim(),
     note: $('#f-note').value.trim(),
-    photo: rec.photo, thumb: rec.thumb,
+    photo: rec.photo, thumb: rec.thumb, pdf: rec.pdf || null,
   };
   try {
     await db.put(toSave);
+    if (toSave.merchant) OCR.learn(rec._rawMerchant || '', toSave.merchant, toSave.category);
   } catch (err) {
     console.error(err);
     toast("Erreur d'enregistrement (stockage plein ?)");
@@ -609,7 +628,10 @@ $('#btn-export-zip').addEventListener('click', async () => {
   const { csv, names } = buildCsv(rs, true);
   const zip = new JSZip();
   zip.file(`ScanTax_${state.year}.csv`, csv);
-  for (const r of rs) if (r.photo) zip.file(names.get(r.id), r.photo);
+  for (const r of rs) {
+    if (r.photo) zip.file(names.get(r.id), r.photo);
+    if (r.pdf) zip.file(names.get(r.id).replace(/\.jpg$/, '.pdf'), r.pdf);
+  }
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
   await deliver(blob, `ScanTax_${state.year}_justificatifs.zip`);
 });
@@ -619,11 +641,12 @@ $('#btn-backup').addEventListener('click', async () => {
   if (!needZip()) return;
   toast('Préparation de la sauvegarde…');
   const zip = new JSZip();
-  const meta = state.receipts.map(({ photo, thumb, ...r }) => r);
+  const meta = state.receipts.map(({ photo, thumb, pdf, ...r }) => r);
   zip.file('scantax-backup.json', JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), receipts: meta }, null, 1));
   for (const r of state.receipts) {
     if (r.photo) zip.file(`photos/${r.id}.jpg`, r.photo);
     if (r.thumb) zip.file(`thumbs/${r.id}.jpg`, r.thumb);
+    if (r.pdf) zip.file(`pdfs/${r.id}.pdf`, r.pdf);
   }
   const blob = await zip.generateAsync({ type: 'blob', mimeType: 'application/zip' });
   await deliver(blob, `ScanTax_sauvegarde_${todayISO()}.zip`);
@@ -646,6 +669,8 @@ $('#restore-input').addEventListener('change', async e => {
       const t = zip.file(`thumbs/${r.id}.jpg`);
       r.photo = p ? new Blob([await p.async('arraybuffer')], { type: 'image/jpeg' }) : null;
       r.thumb = t ? new Blob([await t.async('arraybuffer')], { type: 'image/jpeg' }) : r.photo;
+      const d = zip.file(`pdfs/${r.id}.pdf`);
+      r.pdf = d ? new Blob([await d.async('arraybuffer')], { type: 'application/pdf' }) : null;
       await db.put(r);
       added++;
     }
@@ -673,4 +698,4 @@ $('#restore-input').addEventListener('change', async e => {
 })();
 
 // Exposé pour les tests
-window.__scantax = { analyseText, parseAmount };
+window.__scantax = { analyse: OCR.analyse, parseAmount };

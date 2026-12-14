@@ -1,2 +1,6 @@
 .claude/
 .DS_Store
+Ticket de caisse/
+*.HEIC
+*.heic
+*.pdf

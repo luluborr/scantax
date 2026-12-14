@@ -69,6 +69,7 @@
         <span id="ocr-text">Lecture du ticket…</span>
       </div>
     </div>
+    <button class="link-btn" id="btn-open-pdf" hidden>Ouvrir le PDF original</button>
     <button class="link-btn" id="btn-retake">Reprendre la photo</button>
 
     <form id="edit-form" autocomplete="off">
@@ -76,10 +77,13 @@
         <span>Montant (CHF)</span>
         <input id="f-amount" type="text" inputmode="decimal" placeholder="0.00" required>
       </label>
+      <div class="suggest" id="amount-suggest"></div>
+      <p class="warn" id="currency-warn" hidden></p>
       <label class="field">
         <span>Date</span>
         <input id="f-date" type="date" required>
       </label>
+      <div class="suggest" id="date-suggest"></div>
       <p class="warn" id="date-warn" hidden></p>
 
       <div class="field">
@@ -95,6 +99,11 @@
         <span>Note</span>
         <input id="f-note" type="text" placeholder="ex. trajet Genève–Lausanne, client X">
       </label>
+
+      <details class="ocr-details" id="ocr-details" hidden>
+        <summary>Texte lu sur le ticket</summary>
+        <pre id="ocr-raw"></pre>
+      </details>
 
       <button type="submit" class="primary-btn">Enregistrer</button>
       <button type="button" class="danger-btn" id="btn-delete" hidden>Supprimer ce justificatif</button>
@@ -134,10 +143,10 @@
     <label class="fab" for="camera-input">
       <span class="fab-icon">📷</span> Scanner un ticket
     </label>
-    <label class="fab-secondary" for="library-input" aria-label="Choisir une photo existante">🖼️</label>
+    <label class="fab-secondary" for="library-input" aria-label="Importer une photo, une capture ou un PDF">📄</label>
   </div>
   <input type="file" id="camera-input" accept="image/*" capture="environment" hidden>
-  <input type="file" id="library-input" accept="image/*" hidden>
+  <input type="file" id="library-input" accept="image/*,application/pdf,.pdf" hidden>
 
   <!-- Visionneuse photo -->
   <div class="lightbox" id="lightbox" hidden><img id="lightbox-img" alt=""></div>
@@ -146,6 +155,7 @@
 
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js" defer></script>
+  <script src="ocr.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

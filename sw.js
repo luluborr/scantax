@@ -1,7 +1,7 @@
 // Service worker : l'app fonctionne hors ligne après la 1re ouverture.
-const VERSION = 'scantax-v1';
+const VERSION = 'scantax-v3';
 const APP_FILES = [
-  './', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'styles.css', 'app.js', 'ocr.js', 'manifest.webmanifest',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
